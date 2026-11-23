@@ -1,4 +1,5 @@
 import asyncio
+import csv
 import os
 import re
 from dataclasses import dataclass
@@ -10,6 +11,30 @@ from bharat_courts.integrations.ms_lists import PersonalListsClient
 
 LIST_URL = "https://lists.live.com/?listId=2448d6908f6a4d75af37cc138991094e%5Ff5b969a95d74bb55"
 FORCE_LOGIN = os.getenv("MS_LISTS_FORCE_LOGIN", "").lower() in ("1", "true", "yes")
+CSV_OUTPUT_PATH = os.getenv("CSV_OUTPUT_PATH", "found_cases.csv")
+CSV_FIELDNAMES = [
+    "state",
+    "district",
+    "court_complex",
+    "establishment",
+    "cnr_number",
+    "case_number",
+    "parties",
+    "case_stage",
+    "case_type",
+    "court_number_and_judge",
+    "registration_number",
+    "next_hearing_date",
+]
+
+
+def save_cases_to_csv(cases: list[dict[str, str]], file_path: str = CSV_OUTPUT_PATH) -> None:
+    """Save found cases to a CSV file."""
+    with open(file_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=CSV_FIELDNAMES, extrasaction="ignore")
+        writer.writeheader()
+        for row in cases:
+            writer.writerow(row)
 
 
 @dataclass
@@ -23,6 +48,7 @@ class ResolvedCourt:
     complex_code: str
     est_codes: list[str]
     needs_establishment: bool
+    short_name: str = ""
 
 
 @dataclass
@@ -74,9 +100,10 @@ def find_match(target: str, candidates: dict[str, str]) -> tuple[str, str] | Non
 
 
 async def resolve_court_targets(
-    client: DistrictCourtClient, targets: list[str]
+    client: DistrictCourtClient,
+    targets: list[str] | dict[str, str] | list[tuple[str, str]],
 ) -> tuple[list[ResolvedCourt], list[UnresolvedCourt]]:
-    """Resolve a list of 'State - District - Court Complex' strings into codes."""
+    """Resolve a list or mapping of 'State - District - Court Complex' strings into codes."""
     cached_states: dict[str, str] = {}
     cached_districts: dict[str, dict[str, str]] = {}
     cached_complexes: dict[tuple[str, str], dict[str, str]] = {}
@@ -84,7 +111,21 @@ async def resolve_court_targets(
     resolved: list[ResolvedCourt] = []
     unresolved: list[UnresolvedCourt] = []
 
-    for raw in targets:
+    target_items: list[tuple[str, str]] = []
+    if isinstance(targets, dict):
+        target_items = list(targets.items())
+    else:
+        for t in targets:
+            if isinstance(t, tuple):
+                target_items.append(t)
+            elif isinstance(t, str):
+                m = re.search(r"\s*\(([^)]+)\)\s*$", t)
+                if m:
+                    target_items.append((t[: m.start()].strip(), m.group(1).strip()))
+                else:
+                    target_items.append((t, ""))
+
+    for raw, short_name in target_items:
         parsed = parse_target_line(raw)
         if not parsed:
             unresolved.append(
@@ -177,26 +218,28 @@ async def resolve_court_targets(
                 complex_code=complex_code,
                 est_codes=est_codes,
                 needs_establishment=needs_est,
+                short_name=short_name,
             )
         )
 
     return resolved, unresolved
 
 
-COURT_TARGETS = [
-    "Maharashtra - Thane - Thane, District and Sessions Court",
-    "Maharashtra - Thane - Mira Bhayandar, Civil and Criminal Court",
-    "Maharashtra - Thane - Vasai, District and Addl Sessions",
-    "Maharashtra - Maharashtra Family Courts - Bandra, Family Court",
-    "Maharashtra - Mumbai Small Causes Court - Mumbai, Small Causes Court",
-    "Maharashtra - Mumbai Small Causes Court - Bandra, Small Causes Court",
-    "Maharashtra - Mumbai City Civil Court - Sewree, City Civil Court",
-    "Maharashtra - Mumbai City Civil Court - Mumbai City Sessions Court",
-    "Maharashtra - Mumbai City Civil Court - Dindoshi, City Civil Court",
-    "Maharashtra - Mumbai City Civil Court - Mumbai, City Civil Court",
-    "Maharashtra - Mumbai CMM Courts - Borivali, MM Court",
-    "Maharashtra - Mumbai CMM Courts - Andheri, MM Court",
-]
+COURT_TARGETS: dict[str, str] = {
+    "Uttar Pradesh - Gorakhpur - Gorakhpur District Court Complex": "DC-Gkp",
+    "Maharashtra - Thane - Thane, District and Sessions Court": "Thane-DC",
+    "Maharashtra - Thane - Mira Bhayandar, Civil and Criminal Court": "Thane-MB",
+    "Maharashtra - Thane - Vasai, District and Addl Sessions": "Vasai",
+    "Maharashtra - Maharashtra Family Courts - Bandra, Family Court": "FC-Bandra",
+    "Maharashtra - Mumbai Small Causes Court - Mumbai, Small Causes Court": "SCC-Mum",
+    "Maharashtra - Mumbai Small Causes Court - Bandra, Small Causes Court": "SCC-BB",
+    "Maharashtra - Mumbai City Civil Court - Sewree, City Civil Court": "CCC-Sewree",
+    "Maharashtra - Mumbai City Civil Court - Mumbai City Sessions Court": "CSC-Mum",
+    "Maharashtra - Mumbai City Civil Court - Dindoshi, City Civil Court": "CCC-Din",
+    "Maharashtra - Mumbai City Civil Court - Mumbai, City Civil Court": "CCC-Mum",
+    "Maharashtra - Mumbai CMM Courts - Borivali, MM Court": "MM-Bvi",
+    "Maharashtra - Mumbai CMM Courts - Andheri, MM Court": "MM-Andheri",
+}
 
 ADVOCATE_NAME = "Kaushik and Co"
 STATUS_FILTER = "Pending"
@@ -208,15 +251,20 @@ async def scan_resolved_courts(
     resolved_courts: list[ResolvedCourt],
     advocate_name: str,
     status_filter: str = "Pending",
+    csv_path: str | None = CSV_OUTPUT_PATH,
 ) -> tuple[int, int]:
-    """Scan all resolved courts for advocate cases and sync to Microsoft Lists."""
+    """Scan all resolved courts for advocate cases and sync to Microsoft Lists and CSV."""
     total_cases = 0
     scanned_count = 0
     seen_cnrs: set[str] = set()
+    found_cases: list[dict[str, str]] = []
 
     for court in resolved_courts:
         print(f"\n{'=' * 70}")
-        print(f"Scanning: {court.complex_name} ({court.dist_name}, {court.state_name})")
+        court_label = (
+            f"{court.complex_name} ({court.short_name})" if court.short_name else court.complex_name
+        )
+        print(f"Scanning: {court_label} ({court.dist_name}, {court.state_name})")
         est_desc = (
             f"{len(court.est_codes)} establishment(s): {court.est_codes}"
             if (court.needs_establishment and court.est_codes)
@@ -243,9 +291,14 @@ async def scan_resolved_courts(
                 )
                 court_had_success = True
                 est_label = f" (est: {est_code})" if est_code else ""
+                court_display = (
+                    f"{court.complex_name} ({court.short_name})"
+                    if court.short_name
+                    else court.complex_name
+                )
                 print(
                     f"Found {len(adv_cases)} {status_filter.lower()} case(s) in "
-                    f"{court.complex_name}{est_label}"
+                    f"{court_display}{est_label}"
                 )
 
                 for c in adv_cases:
@@ -254,6 +307,7 @@ async def scan_resolved_courts(
                     seen_cnrs.add(c.cnr_number)
                     total_cases += 1
 
+                    case_detail = None
                     try:
                         case_detail = await client.case_status_by_cnr(c.cnr_number)
                         hearing_date = case_detail.next_hearing_date or "Unknown"
@@ -261,14 +315,43 @@ async def scan_resolved_courts(
                         print(f"  Warning: failed to fetch details for CNR {c.cnr_number}: {ex}")
                         hearing_date = "Unknown"
 
-                    parties = (
-                        f"{c.petitioner} vs {c.respondent}"
-                        if (c.petitioner or c.respondent)
-                        else (c.case_number or "Unknown")
-                    )
+                    parties = f"{c.petitioner} vs {c.respondent}"
+                    court_tag = f"[{court.short_name}] " if court.short_name else ""
                     print(
-                        f"  [{c.cnr_number}] {c.case_number}: {parties} "
+                        f"  {court_tag}[{c.cnr_number}] {c.case_number}: {parties} "
                         f"(Next hearing: {hearing_date})"
+                    )
+                    stage = "Unknown"
+                    c_type = "Unknown"
+                    judge = "Unknown"
+                    reg_no = "Unknown"
+                    if case_detail:
+                        stage = case_detail.case_stage or "Unknown"
+                        c_type = case_detail.case_type or "Unknown"
+                        judge = case_detail.court_number_and_judge or "Unknown"
+                        reg_no = case_detail.registration_number or "Unknown"
+                        if court.short_name:
+                            print(f"    Court: {court.short_name}")
+                        print(f"    Case Stage: {stage}")
+                        print(f"    Case Type: {c_type}")
+                        print(f"    Court Number & Judge: {judge}")
+                        print(f"    Registration Number: {reg_no}")
+
+                    found_cases.append(
+                        {
+                            "state": court.state_name or "",
+                            "district": court.dist_name or "",
+                            "court_complex": court.complex_name or "",
+                            "establishment": est_code or "",
+                            "cnr_number": c.cnr_number or "",
+                            "case_number": c.case_number or "",
+                            "parties": parties,
+                            "case_stage": stage,
+                            "case_type": c_type,
+                            "court_number_and_judge": judge,
+                            "registration_number": reg_no,
+                            "next_hearing_date": hearing_date,
+                        }
                     )
 
                     if lists_client:
@@ -278,7 +361,7 @@ async def scan_resolved_courts(
                                 case_no=c.case_number,
                                 parties=parties,
                                 next_hearing_date=hearing_date,
-                                court_name=court.complex_name,
+                                court_name=court.short_name or court.complex_name,
                             )
                             print(f"    -> MS Lists: {sync_res}")
                         except Exception as ex:
@@ -289,6 +372,10 @@ async def scan_resolved_courts(
 
         if court_had_success:
             scanned_count += 1
+
+    if csv_path:
+        save_cases_to_csv(found_cases, csv_path)
+        print(f"Saved {len(found_cases)} case(s) to {csv_path}")
 
     return total_cases, scanned_count
 
@@ -304,7 +391,8 @@ async def main():
             print("\nResolution Results:")
             print(f"  Successfully matched: {len(resolved)} / {len(COURT_TARGETS)}")
             for r in resolved:
-                print(f"    [MATCHED] {r.state_name} > {r.dist_name} > {r.complex_name}")
+                short_tag = f" ({r.short_name})" if r.short_name else ""
+                print(f"    [MATCHED] {r.state_name} > {r.dist_name} > {r.complex_name}{short_tag}")
 
             if unresolved:
                 print(f"\n  Failed to match: {len(unresolved)} item(s):")
@@ -340,6 +428,8 @@ async def main():
             print(f"Matched and scanned: {scanned_count}")
             print(f"Unmatched targets:   {len(unresolved)}")
             print(f"Total cases found:   {total_cases}")
+            if CSV_OUTPUT_PATH:
+                print(f"CSV exported to:     {CSV_OUTPUT_PATH}")
             print(f"{'=' * 70}")
 
 

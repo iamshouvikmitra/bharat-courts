@@ -12,11 +12,15 @@ if examples_dir not in sys.path:
     sys.path.insert(0, examples_dir)
 
 from DistrictSearch import (  # noqa: E402
+    COURT_TARGETS,
+    CSV_FIELDNAMES,
+    CSV_OUTPUT_PATH,
     ResolvedCourt,
     find_match,
     normalize,
     parse_target_line,
     resolve_court_targets,
+    save_cases_to_csv,
     scan_resolved_courts,
 )
 
@@ -144,7 +148,7 @@ async def test_resolve_court_targets_success_and_failures():
 
 
 @pytest.mark.asyncio
-async def test_scan_resolved_courts_multiple_establishments():
+async def test_scan_resolved_courts_multiple_establishments(capsys):
     client = AsyncMock()
     lists_client = AsyncMock()
 
@@ -167,6 +171,10 @@ async def test_scan_resolved_courts_multiple_establishments():
 
     mock_detail = MagicMock(spec=CaseDetail)
     mock_detail.next_hearing_date = "2026-12-15"
+    mock_detail.case_stage = "PLAINTIFF EVIDENCE"
+    mock_detail.case_type = "SPECIAL CIVIL SUIT"
+    mock_detail.court_number_and_judge = "1-PRINCIPAL SENIOR CIVIL JUDGE"
+    mock_detail.registration_number = "101/2024"
     client.case_status_by_cnr.return_value = mock_detail
 
     lists_client.upsert_hearing.return_value = "Created item"
@@ -191,6 +199,7 @@ async def test_scan_resolved_courts_multiple_establishments():
         resolved_courts=courts,
         advocate_name="Kaushik and Co",
         status_filter="Pending",
+        csv_path=None,
     )
 
     assert scanned_count == 1
@@ -213,3 +222,260 @@ async def test_scan_resolved_courts_multiple_establishments():
         status_filter="Pending",
     )
     assert lists_client.upsert_hearing.call_count == 2
+
+    out = capsys.readouterr().out
+    assert "Case Stage: PLAINTIFF EVIDENCE" in out
+    assert "Case Type: SPECIAL CIVIL SUIT" in out
+    assert "Court Number & Judge: 1-PRINCIPAL SENIOR CIVIL JUDGE" in out
+    assert "Registration Number: 101/2024" in out
+
+
+def test_court_targets_shortnames_defined():
+    expected = {
+        "Maharashtra - Thane - Thane, District and Sessions Court": "Thane-DC",
+        "Maharashtra - Thane - Mira Bhayandar, Civil and Criminal Court": "Thane-MB",
+        "Maharashtra - Thane - Vasai, District and Addl Sessions": "Vasai",
+        "Maharashtra - Maharashtra Family Courts - Bandra, Family Court": "FC-Bandra",
+        "Maharashtra - Mumbai Small Causes Court - Mumbai, Small Causes Court": "SCC-Mum",
+        "Maharashtra - Mumbai Small Causes Court - Bandra, Small Causes Court": "SCC-BB",
+        "Maharashtra - Mumbai City Civil Court - Sewree, City Civil Court": "CCC-Sewree",
+        "Maharashtra - Mumbai City Civil Court - Mumbai City Sessions Court": "CSC-Mum",
+        "Maharashtra - Mumbai City Civil Court - Dindoshi, City Civil Court": "CCC-Din",
+        "Maharashtra - Mumbai City Civil Court - Mumbai, City Civil Court": "CCC-Mum",
+        "Maharashtra - Mumbai CMM Courts - Borivali, MM Court": "MM-Bvi",
+        "Maharashtra - Mumbai CMM Courts - Andheri, MM Court": "MM-Andheri",
+    }
+    for court, short in expected.items():
+        assert COURT_TARGETS.get(court) == short
+
+
+@pytest.mark.asyncio
+async def test_resolve_court_targets_with_shortnames():
+    client = AsyncMock()
+    client.list_states.return_value = {"1": "Maharashtra"}
+    client.list_districts.return_value = {"12": "Thane"}
+    client.list_complexes.return_value = {"1012001@N": "Thane, District and Sessions Court"}
+
+    # Dict target with shortname
+    dict_targets = {
+        "Maharashtra - Thane - Thane, District and Sessions Court": "Thane-DC",
+    }
+    resolved, unresolved = await resolve_court_targets(client, dict_targets)
+    assert len(resolved) == 1
+    assert resolved[0].short_name == "Thane-DC"
+    assert resolved[0].complex_name == "Thane, District and Sessions Court"
+
+    # String target with (ShortName) at end
+    str_targets = [
+        "Maharashtra - Thane - Thane, District and Sessions Court (Thane-DC)",
+    ]
+    resolved, unresolved = await resolve_court_targets(client, str_targets)
+    assert len(resolved) == 1
+    assert resolved[0].short_name == "Thane-DC"
+    assert resolved[0].complex_name == "Thane, District and Sessions Court"
+
+
+@pytest.mark.asyncio
+async def test_scan_resolved_courts_uses_short_name_for_ms_lists(capsys):
+    client = AsyncMock()
+    lists_client = AsyncMock()
+
+    mock_case = MagicMock(spec=CaseInfo)
+    mock_case.case_number = "CC/101/2024"
+    mock_case.petitioner = "A"
+    mock_case.respondent = "B"
+    mock_case.cnr_number = "MHDD010012342024"
+
+    client.case_status_by_advocate_name.return_value = [mock_case]
+    mock_detail = MagicMock(spec=CaseDetail)
+    mock_detail.next_hearing_date = "2026-12-15"
+    client.case_status_by_cnr.return_value = mock_detail
+
+    court = ResolvedCourt(
+        raw_target="Maharashtra - Mumbai City Civil Court - Dindoshi, City Civil Court",
+        state_name="Maharashtra",
+        state_code="1",
+        dist_name="Mumbai City Civil Court",
+        dist_code="37",
+        complex_name="Dindoshi, City Civil Court",
+        complex_code="1037001",
+        est_codes=[],
+        needs_establishment=False,
+        short_name="CCC-Din",
+    )
+
+    await scan_resolved_courts(
+        client=client,
+        lists_client=lists_client,
+        resolved_courts=[court],
+        advocate_name="Kaushik and Co",
+        status_filter="Pending",
+        csv_path=None,
+    )
+
+    lists_client.upsert_hearing.assert_called_once_with(
+        cnr="MHDD010012342024",
+        case_no="CC/101/2024",
+        parties="A vs B",
+        next_hearing_date="2026-12-15",
+        court_name="CCC-Din",
+    )
+
+    out = capsys.readouterr().out
+    assert "[CCC-Din] [MHDD010012342024]" in out
+    assert "Court: CCC-Din" in out
+    assert "Dindoshi, City Civil Court (CCC-Din)" in out
+
+
+def test_save_cases_to_csv(tmp_path):
+    import csv
+
+    assert CSV_OUTPUT_PATH == "found_cases.csv"
+
+    csv_file = tmp_path / "test_cases.csv"
+    cases = [
+        {
+            "state": "Maharashtra",
+            "district": "Mumbai City Civil Court",
+            "court_complex": "Dindoshi, City Civil Court",
+            "establishment": "5",
+            "cnr_number": "MHDD010012342024",
+            "case_number": "CC/101/2024",
+            "parties": "Ramesh Kumar vs Suresh Sharma",
+            "case_stage": "PLAINTIFF EVIDENCE",
+            "case_type": "SPECIAL CIVIL SUIT",
+            "court_number_and_judge": "1-PRINCIPAL SENIOR CIVIL JUDGE",
+            "registration_number": "101/2024",
+            "next_hearing_date": "2026-12-15",
+        },
+        {
+            "state": "Maharashtra",
+            "district": "Thane",
+            "court_complex": "Thane, District and Sessions Court",
+            "establishment": "",
+            "cnr_number": "MHDD010056782024",
+            "case_number": "CC/202/2024",
+            "parties": "Anita Roy vs Vikas Roy",
+            "case_stage": "Unknown",
+            "case_type": "Unknown",
+            "court_number_and_judge": "Unknown",
+            "registration_number": "Unknown",
+            "next_hearing_date": "Unknown",
+        },
+    ]
+
+    save_cases_to_csv(cases, str(csv_file))
+
+    assert csv_file.exists()
+    with open(csv_file, encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        assert reader.fieldnames == CSV_FIELDNAMES
+        rows = list(reader)
+
+    assert len(rows) == 2
+    assert rows[0]["state"] == "Maharashtra"
+    assert rows[0]["district"] == "Mumbai City Civil Court"
+    assert rows[0]["court_complex"] == "Dindoshi, City Civil Court"
+    assert rows[0]["establishment"] == "5"
+    assert rows[0]["cnr_number"] == "MHDD010012342024"
+    assert rows[0]["case_number"] == "CC/101/2024"
+    assert rows[0]["parties"] == "Ramesh Kumar vs Suresh Sharma"
+    assert rows[0]["case_stage"] == "PLAINTIFF EVIDENCE"
+    assert rows[0]["case_type"] == "SPECIAL CIVIL SUIT"
+    assert rows[0]["court_number_and_judge"] == "1-PRINCIPAL SENIOR CIVIL JUDGE"
+    assert rows[0]["registration_number"] == "101/2024"
+    assert rows[0]["next_hearing_date"] == "2026-12-15"
+
+    assert rows[1]["state"] == "Maharashtra"
+    assert rows[1]["district"] == "Thane"
+    assert rows[1]["court_complex"] == "Thane, District and Sessions Court"
+    assert rows[1]["establishment"] == ""
+    assert rows[1]["cnr_number"] == "MHDD010056782024"
+    assert rows[1]["parties"] == "Anita Roy vs Vikas Roy"
+    assert rows[1]["case_stage"] == "Unknown"
+
+
+def test_save_cases_to_csv_empty(tmp_path):
+    import csv
+
+    csv_file = tmp_path / "empty_cases.csv"
+    save_cases_to_csv([], str(csv_file))
+
+    assert csv_file.exists()
+    with open(csv_file, encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        assert reader.fieldnames == CSV_FIELDNAMES
+        rows = list(reader)
+
+    assert len(rows) == 0
+
+
+@pytest.mark.asyncio
+async def test_scan_resolved_courts_writes_csv(tmp_path, capsys):
+    import csv
+
+    client = AsyncMock()
+    lists_client = AsyncMock()
+
+    mock_case = MagicMock(spec=CaseInfo)
+    mock_case.case_number = "CC/101/2024"
+    mock_case.petitioner = "Ramesh Kumar"
+    mock_case.respondent = "Suresh Sharma"
+    mock_case.cnr_number = "MHDD010012342024"
+
+    client.case_status_by_advocate_name.return_value = [mock_case]
+
+    mock_detail = MagicMock(spec=CaseDetail)
+    mock_detail.next_hearing_date = "2026-12-15"
+    mock_detail.case_stage = "PLAINTIFF EVIDENCE"
+    mock_detail.case_type = "SPECIAL CIVIL SUIT"
+    mock_detail.court_number_and_judge = "1-PRINCIPAL SENIOR CIVIL JUDGE"
+    mock_detail.registration_number = "101/2024"
+    client.case_status_by_cnr.return_value = mock_detail
+
+    court = ResolvedCourt(
+        raw_target="Maharashtra - Mumbai City Civil Court - Dindoshi, City Civil Court",
+        state_name="Maharashtra",
+        state_code="1",
+        dist_name="Mumbai City Civil Court",
+        dist_code="37",
+        complex_name="Dindoshi, City Civil Court",
+        complex_code="1037001",
+        est_codes=["5"],
+        needs_establishment=True,
+        short_name="CCC-Din",
+    )
+
+    csv_file = tmp_path / "output.csv"
+    total_cases, scanned_count = await scan_resolved_courts(
+        client=client,
+        lists_client=lists_client,
+        resolved_courts=[court],
+        advocate_name="Kaushik and Co",
+        status_filter="Pending",
+        csv_path=str(csv_file),
+    )
+
+    assert total_cases == 1
+    assert scanned_count == 1
+    assert csv_file.exists()
+
+    with open(csv_file, encoding="utf-8") as f:
+        reader = list(csv.DictReader(f))
+
+    assert len(reader) == 1
+    assert reader[0]["state"] == "Maharashtra"
+    assert reader[0]["district"] == "Mumbai City Civil Court"
+    assert reader[0]["court_complex"] == "Dindoshi, City Civil Court"
+    assert reader[0]["establishment"] == "5"
+    assert reader[0]["cnr_number"] == "MHDD010012342024"
+    assert reader[0]["case_number"] == "CC/101/2024"
+    assert reader[0]["parties"] == "Ramesh Kumar vs Suresh Sharma"
+    assert reader[0]["case_stage"] == "PLAINTIFF EVIDENCE"
+    assert reader[0]["case_type"] == "SPECIAL CIVIL SUIT"
+    assert reader[0]["court_number_and_judge"] == "1-PRINCIPAL SENIOR CIVIL JUDGE"
+    assert reader[0]["registration_number"] == "101/2024"
+    assert reader[0]["next_hearing_date"] == "2026-12-15"
+
+    out = capsys.readouterr().out
+    assert f"Saved 1 case(s) to {csv_file}" in out
