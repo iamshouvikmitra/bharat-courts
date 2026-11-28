@@ -11,6 +11,15 @@ Async Python SDK. Three things to know:
 2. **Live clients** (`HCServicesClient`, `DistrictCourtClient`, `CalcuttaHCClient`, `JudgmentSearchClient`, `SCIClient`) — for portal-specific features the facade doesn't expose: case status, cause lists, district-court drill-down, current orders. CAPTCHA-gated, rate-limited.
 3. **`ArchiveClient`** — direct access to the AWS Open Data buckets. The facade calls this for you; reach for it directly only if you need archive-specific operations like `iter_judgments` (bulk streaming) or `prefetch_sci_year` (pre-warming).
 
+## CAPTCHA consent (read before any live-portal call)
+
+The live portals (HC Services, District Courts, judgments portal, Calcutta HC) are CAPTCHA-gated. **Automated CAPTCHA solving is an opt-in add-on and the user's decision, not yours.** The SDK defaults to a manual (human) solver; inside an agent that has no terminal, so a CAPTCHA-gated call raises `CaptchaSolverUnavailableError` unless the user has opted in.
+
+1. **Try the archive first.** If `Judgments().find(...)` with structured filters or a CNR can answer the question, use it — no CAPTCHA at all.
+2. **If the user has already opted in** (`BHARAT_COURTS_CAPTCHA_SOLVER` is `ocr`/`onnx` in their environment, or they said yes earlier in this conversation), go ahead.
+3. **Otherwise, ask before the call.** Say briefly that the live portal needs a CAPTCHA, that you can solve it automatically with the optional OCR add-on if they want, that this is their choice and responsibility, and that bharat-courts has no special permission from the eCourts portals (link: `docs/about/responsible-use.md`). Only on an explicit yes, run that call with `BHARAT_COURTS_CAPTCHA_SOLVER=ocr` set for the command (CLI: `bharat-courts --captcha-solver ocr ...`; Python: `captcha_solver=get_solver("ocr")`). If `[ocr]` isn't installed, tell them how to install it rather than installing it yourself unasked.
+4. **Never** set `BHARAT_COURTS_CAPTCHA_SOLVER` persistently (shell profile, `.env`) without the user asking for that. Never retry in tight loops, raise concurrency, or rotate proxies to get past a block. Keep request volumes low.
+
 ## Choosing the right tool
 
 **For "find a judgment" — always start with `Judgments.find()`.** It handles the common cases and routes correctly. Only drop down to the portal clients for what they uniquely offer.
@@ -32,13 +41,15 @@ Async Python SDK. Three things to know:
 ## Installation
 
 ```bash
-pip install bharat-courts[ocr]       # RECOMMENDED — ddddocr CAPTCHA solving, no auth needed
-pip install bharat-courts[archive]   # historical archive support (DuckDB)
-pip install bharat-courts[onnx]      # ONNX CAPTCHA model — requires HF_TOKEN
-pip install bharat-courts[all]       # everything
+pip install bharat-courts[archive]   # historical archive support (DuckDB) — no CAPTCHA
+pip install bharat-courts[all]       # CLI + archive + dev tools (no CAPTCHA solvers)
+
+# Optional add-on, only if the user chooses automated CAPTCHA solving:
+pip install bharat-courts[ocr]       # ddddocr solver, no auth needed
+pip install bharat-courts[onnx]      # ONNX solver — requires HF_TOKEN
 ```
 
-For the federated `Judgments` facade, install **both** `[archive]` and `[ocr]` so it can use either backend.
+The facade uses whichever backends are installed. Live (text) queries need a CAPTCHA solver; see "CAPTCHA consent".
 
 ## Quick Start — Federated find (the default)
 
@@ -90,12 +101,12 @@ Each returned `Judgment` carries `.source = "archive"` or `"live"` so you can te
 ```python
 import asyncio
 from bharat_courts import get_court, HCServicesClient
-from bharat_courts.captcha.ocr import OCRCaptchaSolver
+from bharat_courts import get_solver
 
 
 async def main():
     court = get_court("delhi")  # or "bombay", "calcutta", etc.
-    solver = OCRCaptchaSolver()
+    solver = get_solver("ocr")  # ONLY after the user opted in — see "CAPTCHA consent"
 
     async with HCServicesClient(captcha_solver=solver) as client:
         # Search by party name (year is mandatory)
@@ -124,12 +135,12 @@ District courts use a 4-level hierarchy: State → District → Court Complex �
 
 ```python
 from bharat_courts import DistrictCourtClient
-from bharat_courts.captcha.ocr import OCRCaptchaSolver
+from bharat_courts import get_solver
 from bharat_courts.districtcourts.parser import parse_complex_value
 
 
 async def main():
-    solver = OCRCaptchaSolver()
+    solver = get_solver("ocr")  # ONLY after the user opted in — see "CAPTCHA consent"
 
     async with DistrictCourtClient(captcha_solver=solver) as client:
         # 1. Discover the court hierarchy
@@ -200,11 +211,11 @@ Search High Court judgments by keyword on judgments.ecourts.gov.in.
 
 ```python
 from bharat_courts import JudgmentSearchClient
-from bharat_courts.captcha.ocr import OCRCaptchaSolver
+from bharat_courts import get_solver
 
 
 async def main():
-    solver = OCRCaptchaSolver()
+    solver = get_solver("ocr")  # ONLY after the user opted in — see "CAPTCHA consent"
 
     async with JudgmentSearchClient(captcha_solver=solver) as client:
         # Single page search
@@ -437,15 +448,15 @@ All models support `to_dict()` and `to_json()` for serialization.
 
 ## CAPTCHA Handling
 
-Both HC Services and District Courts use Securimage CAPTCHAs. Two auto-solvers are available:
+Both HC Services and District Courts use Securimage CAPTCHAs. The default is manual; the automated solvers are opt-in (see "CAPTCHA consent" — ask the user first):
 
 ```python
-# Option 1: ddddocr (pip install bharat-courts[ocr])
+# Option 1: ddddocr (pip install bharat-courts[ocr]) — opt-in
 from bharat_courts.captcha.ocr import OCRCaptchaSolver
 
 solver = OCRCaptchaSolver()  # ~60% accuracy, auto-retry with fresh sessions
 
-# Option 2: ONNX model (pip install bharat-courts[onnx])
+# Option 2: ONNX model (pip install bharat-courts[onnx]) — opt-in
 # REQUIRES HF_TOKEN env var — the model is downloaded from HuggingFace
 # Get a token at https://huggingface.co/settings/tokens
 # export HF_TOKEN=hf_...
@@ -453,10 +464,10 @@ from bharat_courts.captcha.onnx import ONNXCaptchaSolver
 
 solver = ONNXCaptchaSolver()  # lighter, uses onnxruntime, needs HF auth
 
-# Option 3: Manual input
+# Option 3: Manual input (the default when no solver is passed)
 from bharat_courts.captcha.manual import ManualCaptchaSolver
 
-solver = ManualCaptchaSolver()  # prompts on stdin
+solver = ManualCaptchaSolver()  # prompts on stdin; no TTY → CaptchaSolverUnavailableError
 
 # Option 4: Custom solver
 from bharat_courts.captcha.base import CaptchaSolver
@@ -470,7 +481,7 @@ class MySolver(CaptchaSolver):
 ## Important Notes
 
 - All methods are async — use `asyncio.run()` or `await`
-- **Default CAPTCHA solver is OCRCaptchaSolver (ddddocr)** — no explicit solver needed if `bharat-courts[ocr]` is installed. Clients auto-detect the best available solver.
+- **Default CAPTCHA solver is manual.** Installing `[ocr]` does not enable automation; it is used only via `BHARAT_COURTS_CAPTCHA_SOLVER=ocr`, `--captcha-solver ocr`, or an explicit `captcha_solver=`. Ask the user before enabling it (see "CAPTCHA consent").
 - **ONNXCaptchaSolver requires `HF_TOKEN`** — the ONNX model is hosted on HuggingFace which requires authentication. Set `export HF_TOKEN=hf_...` before use. Prefer OCRCaptchaSolver unless you have a specific reason to use ONNX.
 - CAPTCHA is pinned to PHP session — the library creates fresh sessions on each retry automatically
 - `year` is mandatory for party name search (server returns ERROR_VAL if empty)

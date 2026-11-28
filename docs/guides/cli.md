@@ -27,7 +27,8 @@ bharat-courts archive ...            # AWS Open Data archive
 
     ```bash
     pip install 'bharat-courts[cli]'
-    pip install 'bharat-courts[cli,archive,ocr]'   # everything you'll want for daily use
+    pip install 'bharat-courts[cli,archive]'       # plus the CAPTCHA-free archive
+    pip install 'bharat-courts[ocr]'               # optional add-on: automated CAPTCHA solving (opt-in)
     ```
 
     See [Installation](../start/installation.md) for the full matrix of extras.
@@ -40,6 +41,7 @@ name (they belong to the root `bharat-courts` group):
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--json` | off | Emit machine-readable JSON instead of human-readable text. |
+| `--captcha-solver manual\|ocr\|onnx` | `manual` | How CAPTCHAs are answered. `manual` prompts you on the terminal. `ocr` / `onnx` are opt-in automated add-ons (need the matching extra); choosing them is your decision and responsibility — see [Responsible use](../about/responsible-use.md). Also read from `BHARAT_COURTS_CAPTCHA_SOLVER`. |
 | `--captcha-attempts N` | `5` | Max CAPTCHA solve attempts per call. Applies to the `judgments` and `calcuttahc` groups; `hcservices`/`districtcourts` use a fixed internal budget. |
 | `-v`, `--verbose` | off | Turn on INFO-level SDK logging (routing decisions, retries) on stderr. |
 | `--version` | — | Print the version and exit. |
@@ -101,7 +103,8 @@ The routing in `auto` mode mirrors the facade exactly:
 # Structured filters → archive, no CAPTCHA
 bharat-courts find --judge chandrachud --year 2018-2024 --court sci --limit 10
 
-# Free text → live full-body search (needs a CAPTCHA solver installed)
+# Free text → live full-body search (you'll be prompted for the CAPTCHA,
+# unless you opted in with --captcha-solver ocr)
 bharat-courts find --text "right to privacy" --limit 5
 
 # CNR alone → archive, prefix-routed

@@ -25,6 +25,11 @@ class BharatCourtsConfig(BaseSettings):
     # NO_PROXY. Setting this applies to the portal clients only — the archive
     # talks to S3 directly and never needs it.
     proxy: str | None = None
+    # Which CAPTCHA solver the live clients use when none is passed explicitly:
+    # "manual" (default — a human types it), or the opt-in automated add-ons
+    # "ocr" / "onnx". Automated solving is never switched on just because an
+    # extra is installed; choosing it is the user's decision and responsibility.
+    captcha_solver: str = "manual"
 
     model_config = {"env_prefix": "BHARAT_COURTS_", "env_file": ".env", "extra": "ignore"}
 

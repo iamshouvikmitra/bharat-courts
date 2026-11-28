@@ -2,7 +2,13 @@
 
 from bharat_courts._version import __version__
 from bharat_courts.calcuttahc.client import CalcuttaHCClient
-from bharat_courts.captcha import CaptchaSolver, ManualCaptchaSolver, default_solver
+from bharat_courts.captcha import (
+    CaptchaSolver,
+    CaptchaSolverUnavailableError,
+    ManualCaptchaSolver,
+    default_solver,
+    get_solver,
+)
 from bharat_courts.casedetail import parse_case_detail
 from bharat_courts.config import BharatCourtsConfig, config
 from bharat_courts.courts import (
@@ -61,6 +67,8 @@ __all__ = [
     "Court",
     "CourtType",
     "default_solver",
+    "get_solver",
+    "CaptchaSolverUnavailableError",
     "get_court",
     "get_court_by_name",
     "get_court_by_state_code",

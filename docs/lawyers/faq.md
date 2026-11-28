@@ -81,14 +81,19 @@ research, the archive is faster and has no CAPTCHA.
 ### What is a CAPTCHA, and why might I see errors?
 
 The live eCourts portals protect their search forms with a CAPTCHA — the distorted
-characters you normally type in by hand. bharat-courts can solve these automatically:
-with the optional OCR add-on installed, it reads the CAPTCHA for you and retries with a
-fresh attempt if the first read is wrong (in our measurements it succeeds the large
-majority of the time, with automatic retries to cover the rest).
+characters you normally type in by hand. The historical archive has **no CAPTCHA**, so
+archive queries never hit this, and your assistant will use the archive whenever it can.
 
-So you will usually never see a CAPTCHA at all. Occasionally a search may fail after
-several attempts, or a portal may be slow or temporarily down — in that case, simply
-ask again. The historical archive has **no CAPTCHA**, so archive queries never hit this.
+For live lookups (current case status, cause lists, fresh orders) a CAPTCHA has to be
+answered. By default bharat-courts asks a human. There is also an **optional add-on**
+(`[ocr]`) that reads the CAPTCHA automatically. It is off unless you turn it on, and your
+assistant should ask you before using it. Whether to automate is **your decision and your
+responsibility**: bharat-courts is an independent project with no special permission from
+the eCourts portals. See [Responsible use](../about/responsible-use.md).
+
+If you do turn it on, it isn't perfect. It retries with a fresh CAPTCHA when a read
+is wrong, but a search can still occasionally fail, or a portal may be slow or down. In
+that case, simply ask again.
 
 See [Guides → CAPTCHA handling](../guides/captcha.md) for the technical detail.
 

@@ -5,10 +5,17 @@ portal, and **Calcutta High Court** — gate every search behind a
 [Securimage](https://www.phpcaptcha.org/) CAPTCHA: a distorted six-character
 alphanumeric image you normally have to read and type by hand.
 
-bharat-courts makes this pluggable. Every live client accepts a `captcha_solver`,
-and the SDK ships several ready-made solvers plus a tiny interface for writing your
-own. In most cases you do nothing: install the recommended extra and the client
-picks the best available solver for you.
+bharat-courts makes this pluggable. Every live client accepts a `captcha_solver`.
+**By default a human answers the CAPTCHA** — you, in the terminal, or your users,
+through your own UI. Automated solvers ship as an **optional add-on** that you
+have to install *and* explicitly switch on.
+
+!!! warning "Automation is your decision and your responsibility"
+    bharat-courts has no special permission from the e-Committee or any court to
+    access the portals. If you turn on an automated solver, you are choosing to do
+    so, and you are responsible for checking that your use complies with the
+    portal's terms and the law that applies to you. Keep volumes low. Read
+    [Responsible use](../about/responsible-use.md) before enabling it.
 
 !!! info "The archive needs no CAPTCHA"
     Only the *live* clients are CAPTCHA-gated. The historical
@@ -36,20 +43,19 @@ The client fetches the CAPTCHA image, hands the raw bytes to `solve()`, and uses
 the returned string. That is the entire contract — anything that can turn image
 bytes into a string can be a solver.
 
-## The four built-in options
+## The built-in options
 
-| Solver | Extra | Auth needed | Notes |
+| Solver | Extra | Enabled by | Notes |
 |---|---|---|---|
-| `OCRCaptchaSolver` | `[ocr]` | None | **Recommended default.** ddddocr deep-learning recognition. |
-| `ONNXCaptchaSolver` | `[onnx]` | `HF_TOKEN` | Lighter (onnxruntime); model downloaded from HuggingFace. |
-| `ManualCaptchaSolver` | (bundled) | None | Prompts a human on stdin or via a callback. |
-| Custom subclass | — | — | Bring your own model or paid solving service. |
+| `ManualCaptchaSolver` | (bundled) | **Default** | A human reads it: stdin prompt, or your own UI via a callback. |
+| `OCRCaptchaSolver` | `[ocr]` | Opt-in | Automated add-on. ddddocr deep-learning recognition. |
+| `ONNXCaptchaSolver` | `[onnx]` | Opt-in | Automated add-on. onnxruntime; model downloaded from HuggingFace (`HF_TOKEN`). |
+| Custom subclass | — | You pass it | Any `bytes → str` strategy you write. |
 
-### Auto-detection — you usually pass nothing
+### What a client uses when you pass nothing
 
-The live clients auto-detect the best available solver. If you installed
-`bharat-courts[ocr]`, the default solver is `OCRCaptchaSolver` and you can omit
-`captcha_solver` entirely:
+Clients built without `captcha_solver=` call `default_solver()`, which reads
+`BHARAT_COURTS_CAPTCHA_SOLVER` (default `manual`):
 
 ```python
 import asyncio
@@ -58,7 +64,7 @@ from bharat_courts import get_court, HCServicesClient
 
 async def main():
     court = get_court("delhi")
-    # No captcha_solver= passed — the client uses OCRCaptchaSolver automatically.
+    # No captcha_solver= passed: you are prompted to type each CAPTCHA.
     async with HCServicesClient() as client:
         cases = await client.case_status(court, case_type="134", case_number="1", year="2024")
         for c in cases:
@@ -68,12 +74,68 @@ async def main():
 asyncio.run(main())
 ```
 
-Pass an explicit `captcha_solver=` only when you want a different solver than the
-auto-detected one (for example, forcing manual entry, or wiring in your own).
+Installing `[ocr]` or `[onnx]` does **not** change this, and `[all]` doesn't
+include them.
 
-## Option 1 — `OCRCaptchaSolver` (recommended)
+!!! note "No terminal? You get a clear error, not a hang"
+    Without a callback, the manual solver needs an interactive terminal. In a
+    script, server, CI job or AI agent it raises `CaptchaSolverUnavailableError` with
+    instructions. That error is deliberately not a `CaptchaError`, so it isn't
+    retried. Pass a callback, run from a terminal, or opt in to automation.
 
-The default. Uses [ddddocr](https://github.com/sml2h3/ddddocr), a deep-learning
+## Option 1 — `ManualCaptchaSolver` (default)
+
+What clients use unless you choose otherwise: a human reads the CAPTCHA. By default
+it writes the image to a temp file, prints the path to stderr, and waits for you
+to type the text on stdin.
+
+```python
+from bharat_courts.captcha.manual import ManualCaptchaSolver
+
+solver = ManualCaptchaSolver()  # saves image to a temp PNG, prompts on stdin
+```
+
+For GUI or web workflows, pass a callback that receives the image bytes and
+returns (or awaits) the solved text — for example, to display the image in your
+own UI and collect the answer:
+
+```python
+def my_callback(image_bytes: bytes) -> str:
+    # show image_bytes to the user, collect their answer
+    return show_in_ui_and_wait(image_bytes)
+
+
+solver = ManualCaptchaSolver(callback=my_callback)
+```
+
+The callback may be sync or async — both are supported.
+
+## Opting in to automated solving
+
+If, at your discretion, you want unattended solving, install a solver extra and
+turn it on in **one** of these ways:
+
+```bash
+export BHARAT_COURTS_CAPTCHA_SOLVER=ocr        # every client that isn't given a solver
+bharat-courts --captcha-solver ocr judgments search "right to privacy"   # CLI, per run
+```
+
+```python
+from bharat_courts import HCServicesClient
+from bharat_courts.captcha.ocr import OCRCaptchaSolver
+
+async with HCServicesClient(captcha_solver=OCRCaptchaSolver()) as client:  # per client
+    ...
+```
+
+If you ask for `ocr` / `onnx` and the extra isn't installed, you get an
+`ImportError`. The SDK doesn't silently fall back to a different solver. The
+first automated solver created in a process logs a one-time warning reminding you
+that you chose to enable it.
+
+## Option 2 — `OCRCaptchaSolver` (opt-in add-on)
+
+Uses [ddddocr](https://github.com/sml2h3/ddddocr), a deep-learning
 CAPTCHA recogniser that handles Securimage images well out of the box. No
 authentication, no token, no external service.
 
@@ -107,7 +169,7 @@ signals the client to retry rather than waste a submission.
     session** for each retry so it gets a brand-new image. A few automatic
     retries usually clear a ~60%-per-attempt solver.
 
-## Option 2 — `ONNXCaptchaSolver`
+## Option 3 — `ONNXCaptchaSolver` (opt-in add-on)
 
 A lighter alternative that runs a pre-trained ONNX model on `onnxruntime` + Pillow
 instead of pulling in ddddocr. Same six-character validation and retry behaviour
@@ -148,39 +210,12 @@ You can also point it at a local model file to skip the download entirely:
 solver = ONNXCaptchaSolver(model_path="/path/to/model.onnx")
 ```
 
-## Option 3 — `ManualCaptchaSolver`
-
-For interactive sessions or debugging, let a human read the CAPTCHA. By default
-it writes the image to a temp file, prints the path to stderr, and waits for you
-to type the text on stdin.
-
-```python
-from bharat_courts.captcha.manual import ManualCaptchaSolver
-
-solver = ManualCaptchaSolver()  # saves image to a temp PNG, prompts on stdin
-```
-
-For GUI or web workflows, pass a callback that receives the image bytes and
-returns (or awaits) the solved text — for example, to display the image in your
-own UI and collect the answer:
-
-```python
-def my_callback(image_bytes: bytes) -> str:
-    # show image_bytes to the user, collect their answer
-    return show_in_ui_and_wait(image_bytes)
-
-
-solver = ManualCaptchaSolver(callback=my_callback)
-```
-
-The callback may be sync or async — both are supported.
-
 ## Option 4 — Write your own solver
 
 Anything that turns image bytes into a string can be a solver. Subclass
 `CaptchaSolver` and implement the single async `solve` method. This is the hook
-for a paid CAPTCHA-solving service, a model you host yourself, or a queue you push
-images onto.
+for a model you host yourself, an accessibility tool, or a queue that shows images
+to a person. The same responsibility applies to any automated strategy you plug in.
 
 ```python
 from bharat_courts.captcha.base import CaptchaSolver
@@ -220,6 +255,7 @@ still gets you through within the default three attempts.
 
 ## See also
 
+- [Responsible use](../about/responsible-use.md) — where responsibility sits when you automate.
 - [Installation](../start/installation.md) — the `[ocr]`, `[onnx]`, and `[all]` extras.
 - [CAPTCHA reference](../reference/captcha.md) — full API for the solver classes.
 - [High Courts guide](high-courts.md) and [District Courts guide](district-courts.md) — the CAPTCHA-gated live clients in context.

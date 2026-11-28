@@ -1,7 +1,10 @@
 name: Live E2E monitor
 
 # Dogfoods bharat-courts against the real eCourts portals + AWS Open Data
-# buckets on a schedule. One job per backend runs the matching script under
+# buckets. Manual trigger only (Actions → Live E2E monitor → Run workflow):
+# the daily schedule was removed in 0.6.0 when automated CAPTCHA solving became
+# an opt-in, user-side add-on — the project itself no longer auto-solves portal
+# CAPTCHAs on a timer. Run it before a release or when a backend looks broken. One job per backend runs the matching script under
 # tests/integration/, which prints PASS / FAIL / SKIP per check and writes a
 # JSON summary. If a backend breaks (portal changes shape, PDF path moves, S3
 # schema drifts, CAPTCHA solver regresses), the job opens — or updates — a
@@ -27,8 +30,6 @@ name: Live E2E monitor
 # tar through a metered proxy is wasted money.
 
 on:
-  schedule:
-    - cron: "30 1 * * *" # daily 01:30 UTC ≈ 07:00 IST
   workflow_dispatch:
     inputs:
       seed:
@@ -37,7 +38,7 @@ on:
         default: ""
 
 # Never cancel an in-flight monitor run; let each finish so issue state stays
-# consistent. Runs are ~daily so overlap is unlikely anyway.
+# consistent. Runs are manual so overlap is unlikely anyway.
 concurrency:
   group: live-e2e
   cancel-in-progress: false
@@ -118,7 +119,7 @@ jobs:
       - name: Install bharat-courts[all]
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[all]"
+          pip install -e ".[all,ocr]"
 
       # --- Indian egress -------------------------------------------------
       # Option 2: Tailscale exit node (only when the three TS_* secrets exist).
@@ -168,6 +169,9 @@ jobs:
         timeout-minutes: ${{ matrix.run_timeout }} # HARD per-script cap
         env:
           E2E_SUMMARY_JSON: e2e-logs/${{ matrix.backend }}.json
+          # The SDK defaults to the manual (human) solver; a maintainer-triggered
+          # test run opts in to OCR explicitly.
+          BHARAT_COURTS_CAPTCHA_SOLVER: ocr
           # BHARAT_COURTS_PROXY is what the SDK reads; HTTPS_PROXY covers the
           # raw httpx client the OCR check uses. Empty when no proxy resolved.
           # S3, GitHub, PyPI and Hugging Face stay direct.
@@ -286,7 +290,7 @@ jobs:
                 `**Backend:** \`${backend}\` — ${hits}\n` +
                 `**Detected:** ${now}\n` +
                 `**Exit code:** ${process.env.EXIT_CODE || 'n/a (timed out or crashed before exit)'}\n\n` +
-                `The scheduled live end-to-end check for the \`${backend}\` backend failed: at least one check ` +
+                `The live end-to-end check for the \`${backend}\` backend failed: at least one check ` +
                 `could not complete a real query against the live source (checks marked ⏭️ are portal-side ` +
                 `outages and do not count). Likely causes: the portal changed its HTML/JSON shape, a PDF path moved, ` +
                 `the S3 schema drifted, the CAPTCHA solver regressed, or the source is blocking the runner's egress.\n\n` +

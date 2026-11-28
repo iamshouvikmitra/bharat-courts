@@ -164,4 +164,5 @@ nav:
   - About:
       - How it works: about/how-it-works.md
       - Data & licensing: about/data-sources.md
+      - Responsible use: about/responsible-use.md
       - Contributing: about/contributing.md

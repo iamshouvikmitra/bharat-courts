@@ -1,11 +1,24 @@
-"""CAPTCHA solving for eCourts portals."""
+"""CAPTCHA solving for eCourts portals.
 
-import logging
+The default is :class:`ManualCaptchaSolver` — a human reads the CAPTCHA.
+Automated solving (``OCRCaptchaSolver`` / ``ONNXCaptchaSolver``) is an optional
+add-on that is only used when you turn it on explicitly, either by passing a
+solver to a client or by setting ``BHARAT_COURTS_CAPTCHA_SOLVER=ocr|onnx``.
+Whether to automate is your decision and your responsibility — see
+``docs/about/responsible-use.md``.
+"""
 
-from bharat_courts.captcha.base import CaptchaSolver
+from bharat_courts.captcha.base import CaptchaSolver, CaptchaSolverUnavailableError
 from bharat_courts.captcha.manual import ManualCaptchaSolver
 
-__all__ = ["CaptchaSolver", "ManualCaptchaSolver", "default_solver"]
+__all__ = [
+    "CaptchaSolver",
+    "CaptchaSolverUnavailableError",
+    "ManualCaptchaSolver",
+    "SOLVER_NAMES",
+    "default_solver",
+    "get_solver",
+]
 
 try:
     from bharat_courts.captcha.onnx import ONNXCaptchaSolver
@@ -21,25 +34,37 @@ try:
 except ImportError:
     pass
 
-_logger = logging.getLogger(__name__)
+SOLVER_NAMES = ("manual", "ocr", "onnx")
 
 
-def default_solver() -> CaptchaSolver:
-    """Return the best available CAPTCHA solver.
+def get_solver(name: str) -> CaptchaSolver:
+    """Build a solver by name: ``"manual"``, ``"ocr"`` or ``"onnx"``.
 
-    Prefers OCRCaptchaSolver (ddddocr) since it bundles its own model.
-    Falls back to ManualCaptchaSolver if ddddocr is not installed.
+    ``"ocr"`` and ``"onnx"`` are opt-in automated solvers and need their extras
+    (``pip install 'bharat-courts[ocr]'`` / ``[onnx]``). A missing extra raises
+    ``ImportError`` rather than silently falling back — if you asked for
+    automation, you should know it isn't running.
     """
-    try:
+    key = (name or "manual").strip().lower()
+    if key == "manual":
+        return ManualCaptchaSolver()
+    if key == "ocr":
         from bharat_courts.captcha.ocr import OCRCaptchaSolver
 
         return OCRCaptchaSolver()
-    except ImportError:
-        pass
+    if key == "onnx":
+        from bharat_courts.captcha.onnx import ONNXCaptchaSolver
 
-    _logger.warning(
-        "No automatic CAPTCHA solver available. "
-        "Install one with: pip install bharat-courts[ocr]  — "
-        "Falling back to manual (stdin) solver."
-    )
-    return ManualCaptchaSolver()
+        return ONNXCaptchaSolver()
+    raise ValueError(f"Unknown CAPTCHA solver {name!r}; expected one of {', '.join(SOLVER_NAMES)}")
+
+
+def default_solver() -> CaptchaSolver:
+    """Return the solver a client uses when none is passed.
+
+    Reads ``BHARAT_COURTS_CAPTCHA_SOLVER`` (default ``"manual"``). Installing the
+    ``[ocr]`` / ``[onnx]`` extra alone does **not** switch automated solving on.
+    """
+    from bharat_courts.config import config
+
+    return get_solver(config.captcha_solver)
