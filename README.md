@@ -22,22 +22,18 @@ India's eCourts platform holds millions of case records across 25+ High Courts, 
 - **Query the historical archive** — instant offline search across SCI judgments from 1950 and 25-HC judgments (CC-BY-4.0 AWS Open Data, no CAPTCHA, no rate limits)
 - **Access District Courts** — dynamically discover courts across 36 states/UTs and search 700+ court complexes
 - **Bulk download judgments** — paginate through results, batch-download PDFs with automatic session management
-- **Automate CAPTCHA handling** — built-in OCR solver, ONNX solver, or plug in your own
+- **Pluggable CAPTCHA handling** — you solve CAPTCHAs yourself by default (in the terminal or your own UI); automated OCR/ONNX solvers are an optional add-on you can turn on at your discretion
 
 Works standalone as a Python library, as a CLI tool, or as an **AI agent skill** — install it into Claude Code, GitHub Copilot, or any MCP-compatible assistant and ask questions in plain English.
 
 Built for practicing lawyers, litigation teams, legal researchers, legal aid organizations, and legal tech builders.
 
+> **Responsible use.** bharat-courts is an independent open-source project. It is not affiliated with, endorsed by, or operating with any special permission from the e-Committee of the Supreme Court, the eCourts project, or any court. The live portals are CAPTCHA-protected; the SDK asks *you* to solve those CAPTCHAs unless you explicitly opt in to an automated solver, and whether to do that is your decision and your responsibility. Prefer the CAPTCHA-free [archive](#query-the-historical-archive-no-captcha-no-rate-limits) for historical judgments. See [Responsible use](docs/about/responsible-use.md).
+
 ## Installation
 
 ```bash
 pip install bharat-courts
-
-# With automatic CAPTCHA solving (recommended)
-pip install bharat-courts[ocr]
-
-# With lightweight ONNX CAPTCHA solver (alternative to ddddocr)
-pip install bharat-courts[onnx]
 
 # With CLI
 pip install bharat-courts[cli]
@@ -45,9 +41,20 @@ pip install bharat-courts[cli]
 # With historical-archive support (DuckDB over AWS Open Data buckets)
 pip install bharat-courts[archive]
 
-# Everything (OCR + ONNX + CLI + archive + dev tools)
+# CLI + archive + dev tools
 pip install bharat-courts[all]
 ```
+
+**Optional add-on: automated CAPTCHA solving.** By default the live clients show you the CAPTCHA and you type it. If you choose to automate that, install a solver and turn it on explicitly — installing it alone changes nothing:
+
+```bash
+pip install bharat-courts[ocr]     # ddddocr-based solver
+pip install bharat-courts[onnx]    # onnxruntime-based alternative
+
+export BHARAT_COURTS_CAPTCHA_SOLVER=ocr   # or pass captcha_solver=OCRCaptchaSolver()
+```
+
+Using an automated solver is your decision and your responsibility — check the portal's terms and the law that applies to you, keep volumes low, and read [Responsible use](docs/about/responsible-use.md) first. `[all]` deliberately does not include these extras.
 
 **Requires Python 3.11+**
 
@@ -71,7 +78,7 @@ Then just ask your AI agent:
 
 > "Show me the most recent Supreme Court judgments from this week"
 
-The agent uses bharat-courts under the hood — handles CAPTCHA, sessions, and parsing automatically.
+The agent uses bharat-courts under the hood — handles sessions and parsing for you, and answers from the CAPTCHA-free archive where it can. For live portal queries the skill asks you before enabling an automated CAPTCHA solver.
 
 ## Quick Start
 
@@ -122,13 +129,14 @@ Each returned `Judgment` carries a `source` field (`"archive"` or `"live"`) so c
 
 ```python
 import asyncio
-from bharat_courts import get_court, HCServicesClient
-from bharat_courts.captcha.ocr import OCRCaptchaSolver
+from bharat_courts import get_court, HCServicesClient, ManualCaptchaSolver
 
 
 async def main():
     delhi = get_court("delhi")
-    solver = OCRCaptchaSolver()
+    # The default: you read the CAPTCHA and type it. Pass a callback to show it
+    # in your own UI, or opt in to an automated solver (see "CAPTCHA Solvers").
+    solver = ManualCaptchaSolver()
 
     async with HCServicesClient(captcha_solver=solver) as client:
         cases = await client.case_status_by_party(
@@ -344,10 +352,10 @@ async with Judgments() as j:
     ...
 ```
 
-No new install extra — pulls in whatever backends are available. For best behaviour install both:
+No new install extra — pulls in whatever backends are available. Install `[archive]` for the CAPTCHA-free route; live text queries use whichever CAPTCHA solver you configured (manual by default).
 
 ```bash
-pip install 'bharat-courts[archive,ocr]'
+pip install 'bharat-courts[archive]'
 ```
 
 ---
@@ -405,12 +413,12 @@ from bharat_courts import HCServicesClient
 
 client = HCServicesClient(
     config=None,  # BharatCourtsConfig | None — uses global config singleton if None
-    captcha_solver=None,  # CaptchaSolver | None — defaults to OCRCaptchaSolver if ddddocr installed
+    captcha_solver=None,  # CaptchaSolver | None — None means default_solver(): manual unless BHARAT_COURTS_CAPTCHA_SOLVER opts in
     http_client=None,  # RateLimitedClient | None — creates one internally if None
 )
 ```
 
-Use as an async context manager (no solver needed if `bharat-courts[ocr]` is installed):
+Use as an async context manager (with no solver passed, you are prompted for each CAPTCHA):
 
 ```python
 async with HCServicesClient() as client:
@@ -609,7 +617,7 @@ from bharat_courts import DistrictCourtClient
 
 client = DistrictCourtClient(
     config=None,  # BharatCourtsConfig | None
-    captcha_solver=None,  # CaptchaSolver | None — defaults to OCRCaptchaSolver if ddddocr installed
+    captcha_solver=None,  # CaptchaSolver | None — None means default_solver(): manual unless BHARAT_COURTS_CAPTCHA_SOLVER opts in
     http_client=None,  # RateLimitedClient | None
 )
 ```
@@ -793,9 +801,8 @@ Search for judgments by keyword. **CAPTCHA required.**
 
 ```python
 from bharat_courts import JudgmentSearchClient
-from bharat_courts.captcha.ocr import OCRCaptchaSolver
 
-async with JudgmentSearchClient(captcha_solver=OCRCaptchaSolver()) as client:
+async with JudgmentSearchClient() as client:  # manual CAPTCHA unless you opted in
     results = await client.search("right to privacy")
     print(f"Found {results.total_count} results")
     for judgment in results.items:
@@ -1310,6 +1317,10 @@ class CauseListEntry:
 
 ### CAPTCHA Solvers
 
+**Default: manual.** When no `captcha_solver` is passed, clients call `default_solver()`, which reads `BHARAT_COURTS_CAPTCHA_SOLVER` (default `manual`). Automated solving is an **opt-in add-on**: it is used only if you pass `OCRCaptchaSolver()` / `ONNXCaptchaSolver()` yourself, set `BHARAT_COURTS_CAPTCHA_SOLVER=ocr|onnx`, or use the CLI's `--captcha-solver ocr`. Installing an extra never turns it on. The first automated solver created in a process logs a one-time reminder that its use is your responsibility. See [Responsible use](docs/about/responsible-use.md).
+
+Without a callback, `ManualCaptchaSolver` needs an interactive terminal. In a script, server, CI job or agent it raises `CaptchaSolverUnavailableError` (not retried) with instructions, instead of hanging on stdin.
+
 All solvers implement the `CaptchaSolver` abstract base class:
 
 ```python
@@ -1322,9 +1333,9 @@ class CaptchaSolver(ABC):
         """Given raw CAPTCHA image bytes, return the solved text."""
 ```
 
-#### `OCRCaptchaSolver`
+#### `OCRCaptchaSolver` (opt-in add-on)
 
-Automatic CAPTCHA solving using `ddddocr`. Requires `pip install bharat-courts[ocr]`.
+Automated CAPTCHA solving using `ddddocr`. Requires `pip install bharat-courts[ocr]`. Used only when you choose it.
 
 ```python
 from bharat_courts.captcha.ocr import OCRCaptchaSolver
@@ -1337,7 +1348,7 @@ solver = OCRCaptchaSolver(
 
 ~75% accuracy on the judgments portal in our measurements; failed attempts are automatically retried with fresh sessions (default 5 retries — `P(all fail) ≈ 0.1%`). Outputs that aren't exactly 6 alphanumeric characters are rejected before being submitted, so the portal's "captcha must be 6 chars" envelope no longer burns a retry.
 
-#### `ONNXCaptchaSolver`
+#### `ONNXCaptchaSolver` (opt-in add-on)
 
 Lightweight CAPTCHA solver using ONNX Runtime. Requires `pip install bharat-courts[onnx]`. Uses a pre-trained model from HuggingFace (captchabreaker), downloaded to `~/.cache/bharat-courts/` at init time.
 
@@ -1358,9 +1369,9 @@ solver = ONNXCaptchaSolver(model_path="/path/to/custom_model.onnx")
 
 Validates that decoded text is exactly 6 characters — returns empty string on wrong length to trigger client retry.
 
-#### `ManualCaptchaSolver`
+#### `ManualCaptchaSolver` (default)
 
-Interactive solver that saves the CAPTCHA image and prompts the user.
+Interactive solver that saves the CAPTCHA image and prompts the user. This is what clients use when you don't pass a solver.
 
 ```python
 from bharat_courts.captcha.manual import ManualCaptchaSolver
@@ -1418,6 +1429,7 @@ Global flags (apply to every subcommand):
 | Flag | Description |
 |------|-------------|
 | `--json` | Emit machine-readable JSON instead of formatted text. Lists return arrays; single dataclasses return objects; `calcuttahc search` returns `{"case_info": ..., "orders": [...]}`. |
+| `--captcha-solver manual\|ocr\|onnx` | How to answer CAPTCHAs. Default `manual` (you are prompted on the terminal). `ocr` / `onnx` are opt-in automated add-ons that need the matching extra; choosing them is your responsibility. Also read from `BHARAT_COURTS_CAPTCHA_SOLVER`. |
 | `--captcha-attempts N` | Override the default CAPTCHA retry budget (5). Currently honoured by `judgments` and `calcuttahc`; `hcservices` and `districtcourts` use a fixed internal budget. |
 | `--verbose` / `-v` | Enable INFO-level SDK logging on stderr. |
 
@@ -1496,6 +1508,7 @@ Environment variables with `BHARAT_COURTS_` prefix:
 | `BHARAT_COURTS_TIMEOUT` | `60` | Request timeout (seconds). Wide District Courts party-name searches genuinely take 30-60s on the portal — the previous default of 30 was too tight and triggered timeouts against endpoints that were about to respond. |
 | `BHARAT_COURTS_MAX_RETRIES` | `3` | Retry count on failure (only applied to 5xx and connect/read timeouts; 4xx responses propagate immediately). |
 | `BHARAT_COURTS_LOG_LEVEL` | `INFO` | Logging level |
+| `BHARAT_COURTS_CAPTCHA_SOLVER` | `manual` | Solver used when a client gets no `captcha_solver`: `manual`, or the opt-in automated add-ons `ocr` / `onnx` (need the matching extra). |
 | `BHARAT_COURTS_PROXY` | unset | HTTP(S) proxy for the live portal clients, e.g. `http://user:pass@host:port`. The eCourts portals are only reliably reachable from Indian IPs, so set this (or `HTTPS_PROXY`) when running from CI or abroad. Not applied to the archive (S3). |
 
 Or use a `.env` file. See [.env.example](.env.example).
@@ -1556,8 +1569,8 @@ python3 -m venv .venv
 source .venv/bin/activate   # Linux/macOS
 # .venv\Scripts\activate    # Windows
 
-# 3. Install with all extras (OCR, CLI, dev tools)
-pip install -e ".[all]"
+# 3. Install CLI, archive and dev tools, plus the CAPTCHA solvers (their tests need them)
+pip install -e ".[all,ocr,onnx]"
 
 # 4. Verify everything works
 pytest                                    # 250 unit tests, no network needed
@@ -1712,6 +1725,10 @@ The archive is **complementary** to the live clients, not a replacement: it
 only contains delivered judgments and lags by 2–3 months, so case status,
 cause lists, and in-progress orders still need `HCServicesClient` /
 `DistrictCourtClient`.
+
+## Disclaimer
+
+bharat-courts is provided "as is", without warranty of any kind (see the [MIT license](LICENSE)). It is an independent project, not affiliated with or endorsed by the e-Committee of the Supreme Court of India, the eCourts project, or any court, and it has no special permission to access their portals. Data returned by the live clients comes from those portals and is not a certified copy; verify anything you rely on. You are responsible for how you use the SDK, including whether to enable automated CAPTCHA solving, how often you query the portals, and how you handle personal data in court records. Nothing here is legal advice. See [Responsible use](docs/about/responsible-use.md).
 
 ## License
 

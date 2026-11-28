@@ -34,15 +34,16 @@ python3 -m venv .venv
 source .venv/bin/activate     # Linux/macOS
 # .venv\Scripts\activate      # Windows
 
-# 3. Editable install with all extras (OCR + ONNX + CLI + archive + dev tools)
-pip install -e ".[all]"
+# 3. Editable install: CLI + archive + dev tools, plus the opt-in CAPTCHA solvers
+#    (not in [all]; their unit tests need them)
+pip install -e ".[all,ocr,onnx]"
 
 # 4. Verify everything works
 pytest
 ruff check . && ruff format --check .
 ```
 
-`pip install -e ".[all]"` installs the package in editable mode with every
+`pip install -e ".[all,ocr,onnx]"` installs the package in editable mode with every
 optional extra, so you can work on any backend — live clients, the archive, the
 CLI — without reinstalling.
 
@@ -79,8 +80,8 @@ The `tests/integration/` directory holds **standalone scripts** that hit the
 real eCourts portals and the real AWS Open Data buckets. They are **not
 collected by `pytest`** (the default `python_files=test_*.py` pattern does not
 match them), so you invoke them directly. They need network access, and the
-portal-facing ones need a CAPTCHA solver (install the `[ocr]` extra, included in
-`[all]`). Each script prints PASS/FAIL and exits non-zero on failure, which
+portal-facing ones need a CAPTCHA solver: install the `[ocr]` extra and opt in with
+`BHARAT_COURTS_CAPTCHA_SOLVER=ocr`, or run them from a terminal and type the CAPTCHAs. Each script prints PASS/FAIL and exits non-zero on failure, which
 makes them useful for pre-release validation.
 
 ```bash

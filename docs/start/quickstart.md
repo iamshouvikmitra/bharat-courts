@@ -6,11 +6,15 @@ right backend (the historical AWS archive or the live eCourts portal), runs the 
 and hands back a uniform list of `Judgment` objects.
 
 If you have not installed the library yet, see [Installation](installation.md). For the
-facade to use both backends, install both extras:
+facade's archive route (no CAPTCHA), install the archive extra:
 
 ```bash
-pip install 'bharat-courts[archive,ocr]'
+pip install 'bharat-courts[archive]'
 ```
+
+Free-text queries go to the live portal, which needs a CAPTCHA answer. You type it by
+default; automated solving (`[ocr]`) is an optional add-on you enable at your discretion.
+See [CAPTCHA solving](../guides/captcha.md).
 
 !!! tip "Lawyers: you may not need any code at all"
     If you are a practising lawyer, the easiest way to use bharat-courts is through your

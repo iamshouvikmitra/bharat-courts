@@ -31,23 +31,25 @@ Once Python is installed, open a terminal (Terminal on macOS, Command Prompt or
 PowerShell on Windows) and run:
 
 ```bash
-pip install "bharat-courts[ocr,archive]"
+pip install "bharat-courts[archive]"
 ```
 
-The two extras in the brackets are what make the assistant genuinely useful:
+The extra in the brackets is what makes the assistant genuinely useful:
 
 | Extra | What it adds | Why it matters to you |
 |---|---|---|
-| `ocr` | Automatic CAPTCHA solving (the `ddddocr` engine) | The live eCourts portals are CAPTCHA-gated. With this, Claude solves them for you — no typing in squiggly letters by hand. |
 | `archive` | Historical archive support (DuckDB over the public AWS Open Data buckets) | Lets Claude search Supreme Court judgments from 1950 onward and 25 High Courts instantly, with no CAPTCHA and no rate limits. |
 
-Installing both gives Claude access to **live** court data (current status,
-cause lists, in-progress orders) *and* the **historical archive** (past
-judgments, bulk research). That is the recommended setup.
+!!! note "Optional add-on: automated CAPTCHA solving (`ocr`)"
+    **Live** court data (current status, cause lists, in-progress orders) comes
+    from CAPTCHA-protected portals. If you choose to let software read those
+    CAPTCHAs, also install `pip install "bharat-courts[ocr]"`. It stays off until
+    you agree when Claude asks. Turning it on is your decision and your
+    responsibility. Read [Responsible use](../about/responsible-use.md) first.
 
 !!! tip "If the command is not found"
     On some systems the command is `pip3` instead of `pip`, or
-    `python3 -m pip install "bharat-courts[ocr,archive]"`. If none work, Python
+    `python3 -m pip install "bharat-courts[archive]"`. If none work, Python
     was likely not added to PATH during install — re-run the Python installer
     and make sure that box is ticked.
 
@@ -127,23 +129,24 @@ judgments — see the [example prompts page](prompts.md).
 ??? question "Claude says it cannot find the tool, or the skill does nothing"
     The most common cause is that bharat-courts is installed in a *different*
     Python environment from the one Claude Desktop uses. Make sure you ran the
-    `pip install "bharat-courts[ocr,archive]"` command in the same Python that
+    `pip install "bharat-courts[archive]"` command in the same Python that
     is on your system PATH. Re-running that install command and then restarting
     Claude Desktop usually resolves it. Also confirm the skill is enabled in
     Settings and that you pointed it at the `.claude/skills/bharat-courts/`
     folder (not its parent).
 
 ??? question "I see CAPTCHA errors when Claude searches the live portals"
-    The live eCourts portals are protected by CAPTCHAs. Automatic solving comes
-    from the `ocr` extra — if you installed plain `bharat-courts` without it,
-    re-run:
+    The live eCourts portals are protected by CAPTCHAs, and inside Claude there is
+    no terminal for you to type them into. Live lookups therefore only work if
+    you have chosen the optional automated add-on and agreed when Claude asked:
 
     ```bash
     pip install "bharat-courts[ocr]"
     ```
 
-    CAPTCHA solving is automatic but not perfect; the tool retries with fresh
-    attempts, so an occasional miss is normal and usually clears on a retry.
+    Whether to do this is your decision. See
+    [Responsible use](../about/responsible-use.md). Automated solving isn't
+    perfect; an occasional miss is normal and usually clears on a retry.
 
 ??? question "Historical / older judgment searches return nothing"
     Make sure the `archive` extra is installed (`pip install "bharat-courts[archive]"`).

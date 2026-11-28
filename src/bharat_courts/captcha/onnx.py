@@ -12,7 +12,7 @@ import logging
 import string
 from pathlib import Path
 
-from bharat_courts.captcha.base import CaptchaSolver
+from bharat_courts.captcha.base import CaptchaSolver, notify_automated_solver
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +73,10 @@ class ONNXCaptchaSolver(CaptchaSolver):
     Uses a pre-trained ONNX model (captchabreaker from HuggingFace).
     The model is lazily downloaded on first use to ``~/.cache/bharat-courts/``.
 
+    Opt-in: never used unless you pass it to a client or set
+    ``BHARAT_COURTS_CAPTCHA_SOLVER=onnx``. Using it is your decision and your
+    responsibility (see docs/about/responsible-use.md).
+
     Args:
         model_path: Optional path to a custom ONNX model file.
             If not provided, downloads the default captchabreaker model.
@@ -89,6 +93,7 @@ class ONNXCaptchaSolver(CaptchaSolver):
                 "Pillow is required for ONNX CAPTCHA solving. "
                 "Install with: pip install bharat-courts[onnx]"
             )
+        notify_automated_solver()
         self._model_path = Path(model_path) if model_path else None
         self._session: ort.InferenceSession | None = None
 

@@ -16,24 +16,22 @@ This page walks you through it end to end. No prior coding knowledge is assumed.
 
 ## Step 1 — Install bharat-courts
 
-You need Python 3.11 or newer. In a terminal, install the package with the two
-extras that make it most capable for legal work:
+You need Python 3.11 or newer. In a terminal, install the package with the
+archive extra:
 
 ```bash
-pip install "bharat-courts[ocr,archive]"
+pip install "bharat-courts[archive]"
 ```
 
-- `ocr` adds automatic CAPTCHA solving, so Claude can read the live eCourts
-  portals (case status, orders, cause lists) without you typing in those
-  squiggly codes by hand.
-- `archive` adds the historical research archive — Supreme Court judgments back
-  to 1950 and 25 High Courts, with no CAPTCHA and no rate limits.
+`archive` adds the historical research archive: Supreme Court judgments back
+to 1950 and 25 High Courts, with no CAPTCHA and no rate limits.
 
-!!! tip "Why both extras"
-    With both installed, Claude can answer current-status questions *and*
-    historical-research questions, and it picks the right source for each query
-    on its own. If you only ever need one side, you can install just `[ocr]` or
-    just `[archive]` — the skill works with whatever is available.
+!!! note "Optional add-on: automated CAPTCHA solving for live lookups"
+    Live portal questions (case status, orders, cause lists) need a CAPTCHA
+    answered. If you choose to let software read those for you, also install
+    `pip install "bharat-courts[ocr]"`. It stays **off** until you agree: Claude
+    will ask before using it. Turning it on is your decision and your
+    responsibility. Read [Responsible use](../about/responsible-use.md) first.
 
 For more on the install options (including the `[all]` bundle and the ONNX
 CAPTCHA solver), see the [Installation guide](../start/installation.md).
@@ -139,9 +137,10 @@ Once CoWork sees the skill, every example prompt on this page works unchanged.
     there. Skills are discovered per project directory.
 
 ??? note "CAPTCHA or live-portal questions fail"
-    Confirm you installed the `ocr` extra (Step 1). Without it, the live eCourts
-    portals can't be read automatically. The historical archive still works
-    without `ocr`.
+    Live lookups need a CAPTCHA answered. Inside Claude there is no terminal for
+    you to type it into, so they only work if you have opted in to the optional
+    `ocr` add-on (Step 1) and agreed when Claude asked. The historical archive
+    works without it.
 
 ## Where to next
 

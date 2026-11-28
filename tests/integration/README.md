@@ -3,7 +3,7 @@
 Live end-to-end checks that hit real external services (eCourts portals, AWS
 Open Data buckets). **Not run by default** — they're slow, need network, and
 depend on third-party portals that change shape underneath us. The same
-scripts power the daily [Live E2E monitor](#scheduled-monitor-ci).
+scripts power the manually-triggered [Live E2E monitor](#live-e2e-monitor-ci).
 
 | Script | Backend | Hits | ~Runtime |
 |---|---|---|---|
@@ -22,7 +22,8 @@ rotation, `first_working`, the JSON summary writer.
 
 ```bash
 source .venv/bin/activate
-pip install -e '.[all]'
+pip install -e '.[all,ocr]'
+export BHARAT_COURTS_CAPTCHA_SOLVER=ocr   # the SDK defaults to manual; opt in for unattended runs
 
 python tests/integration/hcservices.py
 python tests/integration/districtcourts.py
@@ -124,10 +125,14 @@ same page), `ONNXCaptchaSolver` (downloads a model from Hugging Face),
 - When a user reports a flake — re-run with the day's `E2E_SEED` to reproduce
   the exact court / phrase selection.
 
-## Scheduled monitor (CI)
+## Live E2E monitor (CI)
 
-`.github/workflows/live-e2e.yml` runs all seven scripts daily (01:30 UTC ≈
-07:00 IST), one job per backend, and:
+`.github/workflows/live-e2e.yml` runs all seven scripts, one job per backend.
+It is **manual-trigger only**: the daily schedule was removed in 0.6.0 when
+automated CAPTCHA solving became an opt-in, user-side add-on, so the project
+no longer auto-solves portal CAPTCHAs on a timer. Run it before a release or
+when a backend looks broken. The job sets `BHARAT_COURTS_CAPTCHA_SOLVER=ocr`
+explicitly. Each run:
 
 - writes the per-check table to the job summary (Actions → run → Summary);
 - uploads `<backend>.log`, `.json` and `.md` as artifacts (14 days);
@@ -135,7 +140,7 @@ same page), `ONNXCaptchaSolver` (downloads a model from Hugging Face),
   `backend:<name>` when a backend has a FAIL, with the same table and the log
   tail, and auto-closes it on recovery.
 
-Trigger it by hand from **Actions → Live E2E monitor → Run workflow**; the
+Trigger it from **Actions → Live E2E monitor → Run workflow**; the
 optional `seed` input reproduces a past day's rotation.
 
 ### Indian egress (proxy)

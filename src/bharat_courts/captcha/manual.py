@@ -7,7 +7,7 @@ import tempfile
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from bharat_courts.captcha.base import CaptchaSolver
+from bharat_courts.captcha.base import CaptchaSolver, CaptchaSolverUnavailableError
 
 
 class ManualCaptchaSolver(CaptchaSolver):
@@ -15,6 +15,10 @@ class ManualCaptchaSolver(CaptchaSolver):
 
     By default, saves the image to a temp file and prompts on stdin.
     Pass a custom callback for GUI or web-based workflows.
+
+    This is the SDK's default solver. Without a callback it needs an interactive
+    terminal; in a script, server or agent it raises ``CaptchaSolverUnavailableError``
+    instead of blocking on (or crashing at) a closed stdin.
     """
 
     def __init__(self, callback: Callable[[bytes], str | Awaitable[str]] | None = None):
@@ -26,6 +30,16 @@ class ManualCaptchaSolver(CaptchaSolver):
             if hasattr(result, "__await__"):
                 return await result
             return result
+
+        if not sys.stdin or not sys.stdin.isatty():
+            raise CaptchaSolverUnavailableError(
+                "This query needs a CAPTCHA and the default manual solver has no "
+                "interactive terminal to ask on. Either run it from a terminal, pass "
+                "ManualCaptchaSolver(callback=...) to show the image in your own UI, "
+                "or, at your discretion, opt in to automated solving with "
+                "BHARAT_COURTS_CAPTCHA_SOLVER=ocr (needs bharat-courts[ocr]). "
+                "Historical judgments are available CAPTCHA-free via the archive backend."
+            )
 
         # Default: save to temp file and prompt on stdin
         with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:

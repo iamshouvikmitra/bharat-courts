@@ -1,21 +1,30 @@
 # CAPTCHA solvers
 
 The live portals are Securimage-CAPTCHA gated. Solving is pluggable: implement the
-`CaptchaSolver` ABC, or use one of the bundled solvers. See the
-[CAPTCHA guide](../guides/captcha.md).
+`CaptchaSolver` ABC, or use one of the bundled solvers. The default is
+`ManualCaptchaSolver`; `OCRCaptchaSolver` and `ONNXCaptchaSolver` are opt-in add-ons.
+See the [CAPTCHA guide](../guides/captcha.md) and [Responsible use](../about/responsible-use.md).
+
+## Choosing a solver
+
+::: bharat_courts.captcha.default_solver
+
+::: bharat_courts.captcha.get_solver
+
+::: bharat_courts.captcha.base.CaptchaSolverUnavailableError
 
 ## CaptchaSolver (base class)
 
 ::: bharat_courts.captcha.base.CaptchaSolver
 
-## OCRCaptchaSolver
+## OCRCaptchaSolver (opt-in)
 
 ::: bharat_courts.captcha.ocr.OCRCaptchaSolver
 
-## ONNXCaptchaSolver
+## ONNXCaptchaSolver (opt-in)
 
 ::: bharat_courts.captcha.onnx.ONNXCaptchaSolver
 
-## ManualCaptchaSolver
+## ManualCaptchaSolver (default)
 
 ::: bharat_courts.captcha.manual.ManualCaptchaSolver

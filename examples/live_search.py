@@ -3,7 +3,7 @@
 
 Usage:
     cd bharat-courts
-    pip install -e ".[ocr]"
+    pip install -e .
     python examples/live_search.py                     # default: search "constitution"
     python examples/live_search.py "right to privacy"  # custom search
 

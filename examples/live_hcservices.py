@@ -3,23 +3,26 @@
 
 Usage:
     cd bharat-courts
-    pip install -e ".[ocr]"
-    python examples/live_hcservices.py                # Delhi HC, auto CAPTCHA
+    pip install -e .
+    python examples/live_hcservices.py                # Delhi HC, you type the CAPTCHA
+    # Optional, at your discretion: automated solving (docs/about/responsible-use.md)
+    #   pip install -e ".[ocr]"
+    #   BHARAT_COURTS_CAPTCHA_SOLVER=ocr python examples/live_hcservices.py
     python examples/live_hcservices.py bombay          # Bombay HC
     python examples/live_hcservices.py delhi bench     # just list benches (no CAPTCHA)
 
 Demonstrates:
   - Bench listing (no CAPTCHA needed)
   - Case type listing (no CAPTCHA needed)
-  - Cause list PDFs (CAPTCHA auto-solved with ddddocr)
-  - Case status search (CAPTCHA auto-solved with ddddocr)
+  - Cause list PDFs (CAPTCHA-gated)
+  - Case status search (CAPTCHA-gated)
 """
 
 import asyncio
 import json
 import sys
 
-from bharat_courts.captcha.ocr import OCRCaptchaSolver
+from bharat_courts.captcha import default_solver
 from bharat_courts.courts import get_court, list_high_courts
 from bharat_courts.hcservices.client import HCServicesClient
 
@@ -32,7 +35,7 @@ async def list_benches_only(court_code: str):
         print(f"Available: {', '.join(c.code for c in list_high_courts())}")
         return
 
-    solver = OCRCaptchaSolver()
+    solver = default_solver()  # manual unless BHARAT_COURTS_CAPTCHA_SOLVER opts in
     async with HCServicesClient(captcha_solver=solver) as client:
         benches = await client.list_benches(court)
         print(f"\nBenches for {court.name}:")
@@ -54,7 +57,7 @@ async def full_demo(court_code: str):
         print(f"Unknown court: {court_code}")
         return
 
-    solver = OCRCaptchaSolver()
+    solver = default_solver()  # manual unless BHARAT_COURTS_CAPTCHA_SOLVER opts in
     async with HCServicesClient(captcha_solver=solver) as client:
         # 1. Benches
         print(f"[1/3] Listing benches for {court.name}...")

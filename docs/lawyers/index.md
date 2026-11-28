@@ -61,7 +61,7 @@ Behind the live portals sits a historical archive of **Supreme Court judgments f
     Results come directly from the eCourts platform (`hcservices.ecourts.gov.in`, `services.ecourts.gov.in`, `judgments.ecourts.gov.in`), the Supreme Court's own site, the Calcutta High Court website, and the government-affiliated AWS Open Data judgment archive. You are reading the court record, not a re-keyed third-party copy.
 
 !!! warning "Where it is honest about its limits"
-    The historical archive lags real time by roughly **2–3 months** (it refreshes bi-monthly for the Supreme Court and quarterly for the High Courts), so a judgment delivered last week may only be reachable via the live portal. Automated CAPTCHA solving is good but not perfect, so the occasional live lookup needs a retry — the library handles those retries for you. When something is unavailable or stale, the assistant should say so rather than guess.
+    The historical archive lags real time by roughly **2–3 months** (it refreshes bi-monthly for the Supreme Court and quarterly for the High Courts), so a judgment delivered last week may only be reachable via the live portal. Live lookups sit behind CAPTCHAs. Automated solving is an optional add-on that stays off unless you choose it (your assistant asks first; see [Responsible use](../about/responsible-use.md)), and even then the occasional lookup needs a retry. When something is unavailable or stale, the assistant should say so rather than guess.
 
 ## Get set up in minutes
 

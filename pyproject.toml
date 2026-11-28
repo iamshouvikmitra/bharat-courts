@@ -33,7 +33,9 @@ dev = [
     "respx>=0.22",
     "ruff>=0.16",
 ]
-all = ["bharat-courts[ocr,onnx,cli,archive,dev]"]
+# `all` deliberately leaves out the automated CAPTCHA solvers (ocr, onnx): they are
+# opt-in add-ons, installed only when asked for by name.
+all = ["bharat-courts[cli,archive,dev]"]
 
 [project.scripts]
 bharat-courts = "bharat_courts.cli:main"

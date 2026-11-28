@@ -56,8 +56,8 @@ judgments.
 Characteristics of the live path:
 
 - **CAPTCHA-gated.** Most search calls require solving an image CAPTCHA. The SDK
-  handles this automatically with a pluggable solver (OCR, ONNX, or your own) and
-  retries with a fresh session on failure. See the
+  takes a pluggable solver: a human by default, or (opt-in, at your discretion) OCR,
+  ONNX, or your own. It retries with a fresh session on failure. See the
   [CAPTCHA guide](../guides/captcha.md).
 - **Rate-limited.** Requests go through a rate-limited HTTP client with retries
   and browser-like headers, so you stay polite to the portals.

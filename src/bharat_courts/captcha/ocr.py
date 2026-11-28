@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 
-from bharat_courts.captcha.base import CaptchaSolver
+from bharat_courts.captcha.base import CaptchaSolver, notify_automated_solver
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +41,10 @@ class OCRCaptchaSolver(CaptchaSolver):
 
     Requires the `ocr` extra: ``pip install bharat-courts[ocr]``
 
+    Opt-in: never used unless you pass it to a client or set
+    ``BHARAT_COURTS_CAPTCHA_SOLVER=ocr``. Using it is your decision and your
+    responsibility (see docs/about/responsible-use.md).
+
     Uses ddddocr (deep-learning CAPTCHA recognition) which works well
     with eCourts' Securimage CAPTCHAs. Optionally applies Pillow
     preprocessing to improve accuracy on noisy images.
@@ -58,6 +62,7 @@ class OCRCaptchaSolver(CaptchaSolver):
                 "ddddocr is required for OCR CAPTCHA solving. "
                 "Install with: pip install bharat-courts[ocr]"
             )
+        notify_automated_solver()
         self._ocr = ddddocr.DdddOcr(show_ad=False)
         self._preprocess = preprocess and HAS_PILLOW
         self._threshold = threshold

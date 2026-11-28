@@ -30,44 +30,47 @@ This gives you the SDK and every client class — `Judgments`, `HCServicesClient
 `ArchiveClient` — plus the court registry and data models. It pulls in `httpx`,
 `pydantic-settings`, `beautifulsoup4`, and `lxml`.
 
-What the base install does **not** include: automatic CAPTCHA solving, the historical
+What the base install does **not** include: the optional automated CAPTCHA solvers, the historical
 archive (DuckDB), and the command-line tool. Each is an extra, described below.
 
 ## Optional extras
 
 Extras are added in square brackets after the package name. You can combine them with commas,
-e.g. `pip install "bharat-courts[ocr,archive]"`.
+e.g. `pip install "bharat-courts[archive,cli]"`.
 
 | Extra | Command | What it enables |
 |---|---|---|
-| `ocr` | `pip install "bharat-courts[ocr]"` | Automatic CAPTCHA solving via `ddddocr` (+ `Pillow`). **Recommended** for the live eCourts portals. |
-| `archive` | `pip install "bharat-courts[archive]"` | The historical archive (`ArchiveClient`) — DuckDB queries against the public AWS Open Data buckets. |
-| `onnx` | `pip install "bharat-courts[onnx]"` | An alternative ONNX-based CAPTCHA solver (`onnxruntime` + `numpy` + `Pillow`). Needs `HF_TOKEN` — see the note below. |
+| `archive` | `pip install "bharat-courts[archive]"` | The historical archive (`ArchiveClient`) — DuckDB queries against the public AWS Open Data buckets. No CAPTCHA. |
+| `ocr` | `pip install "bharat-courts[ocr]"` | **Optional add-on:** automated CAPTCHA solving via `ddddocr` (+ `Pillow`). Used only once you opt in (see below). |
+| `onnx` | `pip install "bharat-courts[onnx]"` | **Optional add-on:** an alternative ONNX-based automated CAPTCHA solver (`onnxruntime` + `numpy` + `Pillow`). Needs `HF_TOKEN` — see the note below. |
 | `cli` | `pip install "bharat-courts[cli]"` | The `bharat-courts` command-line tool (`click` + `rich`). |
-| `all` | `pip install "bharat-courts[all]"` | Everything above plus the dev/test tooling (`pytest`, `respx`, `ruff`). |
+| `all` | `pip install "bharat-courts[all]"` | `cli` + `archive` + the dev/test tooling (`pytest`, `respx`, `ruff`). Deliberately **excludes** the CAPTCHA solvers `ocr` / `onnx`. |
 
-!!! info "Why CAPTCHA solving is an extra"
-    The official eCourts portals gate searches behind image CAPTCHAs. The live clients
-    (`HCServicesClient`, `DistrictCourtClient`, `JudgmentSearchClient`, `CalcuttaHCClient`)
-    need a CAPTCHA solver to run unattended. Install `[ocr]` and the clients auto-detect and
-    use `ddddocr` with no extra configuration. The archive (`ArchiveClient`) and the Supreme
-    Court feed (`SCIClient`) are CAPTCHA-free and work on the base install.
+!!! info "Automated CAPTCHA solving is opt-in"
+    The official eCourts portals gate searches behind image CAPTCHAs. By default the live
+    clients (`HCServicesClient`, `DistrictCourtClient`, `JudgmentSearchClient`,
+    `CalcuttaHCClient`) ask a human to type them. Installing `[ocr]` or `[onnx]` does **not**
+    switch automation on. You do that explicitly, at your discretion, with
+    `BHARAT_COURTS_CAPTCHA_SOLVER=ocr`, the CLI's `--captcha-solver ocr`, or by passing
+    `captcha_solver=OCRCaptchaSolver()`. Enabling it is your responsibility; read
+    [Responsible use](../about/responsible-use.md) first. The archive (`ArchiveClient`) and the Supreme Court feed (`SCIClient`)
+    are CAPTCHA-free and work on the base install.
 
-## Recommended: `[ocr,archive]`
+## Recommended: `[archive]`
 
-For most users — and especially anyone using the `Judgments` facade — install both the OCR and
-archive extras:
+For most users, especially anyone using the `Judgments` facade, start with the archive
+extra. Add `[ocr]` only if you decide to automate live-portal CAPTCHAs:
 
 === "pip"
 
     ```bash
-    pip install "bharat-courts[ocr,archive]"
+    pip install "bharat-courts[archive]"
     ```
 
 === "uv"
 
     ```bash
-    uv pip install "bharat-courts[ocr,archive]"
+    uv pip install "bharat-courts[archive]"
     ```
 
 The [`Judgments` facade](../guides/facade.md) is the recommended entry point for "find a
@@ -76,15 +79,16 @@ judgment matching X". It owns both backends and routes each query to the right o
 - **structured filters** (judge, party, year, court, citation) and **CNR lookups** go to the
   **archive** — fast, no CAPTCHA, no rate limits. This needs `[archive]`.
 - **free-text** searches go to the **live** judgments portal, which is the only backend that
-  does full-body text search. This needs a CAPTCHA solver, i.e. `[ocr]`.
+  does full-body text search. This needs a CAPTCHA answer: you type it (default), or you opt in
+  to `[ocr]`.
 
-Install only one extra and the facade still works, but it can only use the backend you have.
-Installing both lets it pick the best route for every query.
+The facade uses whichever backends are available; live text queries work with the default
+manual solver from a terminal, or with an automated solver once you opt in.
 
 ## The ONNX CAPTCHA solver
 
-`[onnx]` provides `ONNXCaptchaSolver`, a lighter alternative to `ddddocr`. Most users should
-prefer `[ocr]`; reach for ONNX only if you have a specific reason.
+`[onnx]` provides `ONNXCaptchaSolver`, a lighter alternative to `ddddocr`, and like it an
+opt-in add-on. If you automate, `[ocr]` is simpler; reach for ONNX only if you have a specific reason.
 
 !!! note "ONNX requires a Hugging Face token"
     The ONNX model is hosted on Hugging Face and download requires authentication. Set the
@@ -94,8 +98,8 @@ prefer `[ocr]`; reach for ONNX only if you have a specific reason.
     export HF_TOKEN=hf_...        # get a token at https://huggingface.co/settings/tokens
     ```
 
-    Without a valid `HF_TOKEN` the model download fails. If you just want auto-solving that
-    works out of the box, use `[ocr]` instead — it has no auth requirement.
+    Without a valid `HF_TOKEN` the model download fails. If you have opted in to automation
+    and want a solver with no auth requirement, use `[ocr]` instead — it has no auth requirement.
 
 See [CAPTCHA handling](../guides/captcha.md) for how to choose and configure a solver, including
 the manual (stdin) solver and writing your own.

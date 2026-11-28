@@ -12,7 +12,12 @@ Command surface (top-level groups match SDK module names exactly):
     bharat-courts judgments ...         # judgments.ecourts.gov.in
     bharat-courts sci ...               # www.sci.gov.in
 
-Global flags (work on every subcommand): --json, --captcha-attempts N, -v/--verbose.
+Global flags (work on every subcommand): --json, --captcha-solver, --captcha-attempts N,
+-v/--verbose.
+
+CAPTCHA-gated commands ask you to type the CAPTCHA by default. Automated solving is an
+opt-in add-on (``--captcha-solver ocr`` or ``BHARAT_COURTS_CAPTCHA_SOLVER=ocr``); using it
+is your decision and your responsibility.
 
 TODO: the README still documents the old flat command layout
 (``bharat-courts search``, ``bharat-courts orders``, etc.). Those have
@@ -56,8 +61,17 @@ except ImportError:
 
 
 def _run(coro):
-    """Run an async coroutine synchronously."""
-    return asyncio.run(coro)
+    """Run an async coroutine synchronously.
+
+    A ``CaptchaSolverUnavailableError`` (manual solver, no terminal) becomes a clean
+    one-line CLI error instead of a traceback.
+    """
+    from bharat_courts.captcha import CaptchaSolverUnavailableError
+
+    try:
+        return asyncio.run(coro)
+    except CaptchaSolverUnavailableError as e:
+        raise click.ClickException(str(e)) from e
 
 
 def _ctx_obj(ctx: click.Context) -> dict:
@@ -143,6 +157,15 @@ def _resolve_court_or_die(court_code: str) -> Any:
 @click.version_option(__version__, prog_name="bharat-courts")
 @click.option("--json", "json_out", is_flag=True, help="Emit JSON output instead of text.")
 @click.option(
+    "--captcha-solver",
+    type=click.Choice(["manual", "ocr", "onnx"], case_sensitive=False),
+    default=None,
+    envvar="BHARAT_COURTS_CAPTCHA_SOLVER",
+    help="How to answer portal CAPTCHAs. Default: manual (you type it). "
+    "'ocr' / 'onnx' are opt-in automated add-ons (need the matching extra); "
+    "choosing them is your decision and your responsibility.",
+)
+@click.option(
     "--captcha-attempts",
     type=int,
     default=5,
@@ -152,8 +175,19 @@ def _resolve_court_or_die(court_code: str) -> Any:
 )
 @click.option("--verbose", "-v", is_flag=True, help="Enable INFO-level SDK logging.")
 @click.pass_context
-def main(ctx: click.Context, json_out: bool, captcha_attempts: int, verbose: bool):
+def main(
+    ctx: click.Context,
+    json_out: bool,
+    captcha_solver: str | None,
+    captcha_attempts: int,
+    verbose: bool,
+):
     """bharat-courts — Access Indian court data from the command line."""
+    if captcha_solver:
+        from bharat_courts.config import config
+
+        # Clients built without an explicit solver read this via default_solver().
+        config.captcha_solver = captcha_solver.lower()
     obj = ctx.ensure_object(dict)
     obj["json"] = json_out
     obj["captcha_attempts"] = captcha_attempts
