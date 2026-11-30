@@ -64,6 +64,7 @@ class ResolvedCourt:
     est_codes: list[str]
     needs_establishment: bool
 
+
 @dataclass
 class UnresolvedCourt:
     raw_target: str

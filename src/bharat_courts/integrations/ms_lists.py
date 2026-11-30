@@ -373,6 +373,65 @@ class PersonalListsClient:
         if resp.status not in (200, 204):
             raise RuntimeError(f"Failed to update list item {item_id} (HTTP {resp.status}): {text}")
 
+    async def add_field(self, title: str, field_type_kind: int = 2) -> dict[str, Any]:
+        """Create a new column in the Microsoft List via SharePoint REST API."""
+        payload: dict[str, Any] = {
+            "Title": title,
+            "FieldTypeKind": field_type_kind,
+            "Required": False,
+            "EnforceUniqueValues": False,
+            "StaticName": title.replace(" ", "_x0020_"),
+        }
+        if field_type_kind == 4:  # DateTime
+            payload["DisplayFormat"] = 0  # DateOnly
+
+        resp, text = await self._send_request(
+            "POST",
+            f"{self.api_list}/Fields",
+            headers=self._get_headers(),
+            data=payload,
+        )
+        if resp.status not in (200, 201):
+            raise RuntimeError(f"Failed to create field '{title}' (HTTP {resp.status}): {text}")
+
+        # Invalidate cached field map so next resolve_fields() reloads columns
+        self._field_map = {}
+        return json.loads(text)
+
+    async def ensure_columns(self, fields: list[dict[str, Any]] | None = None) -> list[str]:
+        """Ensure all required columns exist in the list. Returns names of created fields."""
+        target_fields = fields or [
+            {"name": "State", "type": 2},
+            {"name": "District", "type": 2},
+            {"name": "Court Complex", "type": 2},
+            {"name": "Establishment", "type": 2},
+            {"name": "CNR Number", "type": 2},
+            {"name": "Case Number", "type": 2},
+            {"name": "Parties", "type": 2},
+            {"name": "Case Stage", "type": 2},
+            {"name": "Case Type", "type": 2},
+            {"name": "Court Number and Judge", "type": 2},
+            {"name": "Registration Number", "type": 2},
+            {"name": "Next Hearing Date", "type": 4},
+        ]
+
+        current_map = await self.resolve_fields()
+        created = []
+        for f in target_fields:
+            name = f["name"]
+            f_type = f.get("type", 2)
+            if lookup_field(current_map, [name, name.lower()], "") == "":
+                try:
+                    await self.add_field(name, field_type_kind=f_type)
+                    created.append(name)
+                    logger.info("Successfully created missing column '%s' in Microsoft List", name)
+                except Exception as ex:
+                    logger.warning("Could not auto-create column '%s': %s", name, ex)
+
+        if created:
+            await self.resolve_fields()
+        return created
+
     async def upsert_hearing(
         self,
         cnr: str,
@@ -380,6 +439,14 @@ class PersonalListsClient:
         parties: str,
         next_hearing_date: date | datetime | str | None,
         court_name: str,
+        title: str | None = None,
+        case_stage: str | None = None,
+        case_type: str | None = None,
+        court_number_and_judge: str | None = None,
+        registration_number: str | None = None,
+        state: str | None = None,
+        district: str | None = None,
+        establishment: str | None = None,
     ) -> str:
         """Upsert a case hearing record into the Microsoft List.
 
@@ -387,7 +454,8 @@ class PersonalListsClient:
         """
         field_map = await self.resolve_fields()
 
-        k_parties = lookup_field(field_map, ["parties", "party", "title"], "Title")
+        k_title = lookup_field(field_map, ["title"], "Title")
+        k_parties = lookup_field(field_map, ["parties", "party"], "Title")
         k_hearing = lookup_field(
             field_map,
             ["next hearing", "next hearing date", "next_hearing", "hearing"],
@@ -399,7 +467,22 @@ class PersonalListsClient:
         k_cnr = lookup_field(
             field_map, ["cnr no", "cnr number", "cnr_no", "cnrno", "cnr"], "CNR_x0020_No"
         )
-        k_court = lookup_field(field_map, ["court", "court name", "complex"], "Court")
+        k_court = lookup_field(
+            field_map, ["court complex", "court", "court name", "complex"], "Court"
+        )
+        k_stage = lookup_field(field_map, ["case stage", "stage"], "Case_x0020_Stage")
+        k_type = lookup_field(field_map, ["case type", "type"], "Case_x0020_Type")
+        k_judge = lookup_field(
+            field_map,
+            ["court number and judge", "judge"],
+            "Court_x0020_Number_x0020_and_x0020_Judge",
+        )
+        k_reg = lookup_field(
+            field_map, ["registration number", "reg no"], "Registration_x0020_Number"
+        )
+        k_state = lookup_field(field_map, ["state"], "State")
+        k_dist = lookup_field(field_map, ["district"], "District")
+        k_est = lookup_field(field_map, ["establishment"], "Establishment")
 
         # Format date as YYYY-MM-DD date-only string
         date_str: str | None = None
@@ -410,14 +493,30 @@ class PersonalListsClient:
                 s = str(next_hearing_date).strip()
                 date_str = s[:10] if len(s) >= 10 and s[4] == "-" else s
 
-        payload = {
-            k_parties: parties,
+        payload: dict[str, Any] = {
             k_case_no: case_no,
             k_cnr: cnr,
             k_court: court_name,
         }
+        # If title is supplied, write it to primary Title; otherwise write parties
+        payload[k_title] = title if title else parties
+        if k_parties != k_title:
+            payload[k_parties] = parties
+
         if date_str is not None:
             payload[k_hearing] = date_str
+
+        for val, key in [
+            (case_stage, k_stage),
+            (case_type, k_type),
+            (court_number_and_judge, k_judge),
+            (registration_number, k_reg),
+            (state, k_state),
+            (district, k_dist),
+            (establishment, k_est),
+        ]:
+            if val and key in field_map.values():
+                payload[key] = val
 
         existing = await self.find_item_by_cnr(cnr)
         if existing:

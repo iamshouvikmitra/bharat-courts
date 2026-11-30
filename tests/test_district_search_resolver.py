@@ -313,13 +313,14 @@ async def test_scan_resolved_courts_uses_short_name_for_ms_lists(capsys):
         csv_path=None,
     )
 
-    lists_client.upsert_hearing.assert_called_once_with(
-        cnr="MHDD010012342024",
-        case_no="CC/101/2024",
-        parties="A vs B",
-        next_hearing_date="2026-12-15",
-        court_name="CCC-Din",
-    )
+    lists_client.upsert_hearing.assert_called_once()
+    call_kwargs = lists_client.upsert_hearing.call_args[1]
+    assert call_kwargs["cnr"] == "MHDD010012342024"
+    assert call_kwargs["case_no"] == "CC/101/2024"
+    assert call_kwargs["parties"] == "A vs B"
+    assert call_kwargs["next_hearing_date"] == "2026-12-15"
+    assert call_kwargs["court_name"] == "CCC-Din"
+    assert "title" in call_kwargs
 
     out = capsys.readouterr().out
     assert "[CCC-Din] [MHDD010012342024]" in out
@@ -466,16 +467,62 @@ async def test_scan_resolved_courts_writes_csv(tmp_path, capsys):
     assert len(reader) == 1
     assert reader[0]["state"] == "Maharashtra"
     assert reader[0]["district"] == "Mumbai City Civil Court"
-    assert reader[0]["court_complex"] == "Dindoshi, City Civil Court"
+    assert reader[0]["court_complex"] == "CCC-Din"
+    assert reader[0]["court_complex_orig"] == "Dindoshi, City Civil Court"
     assert reader[0]["establishment"] == "5"
     assert reader[0]["cnr_number"] == "MHDD010012342024"
     assert reader[0]["case_number"] == "CC/101/2024"
     assert reader[0]["parties"] == "Ramesh Kumar vs Suresh Sharma"
     assert reader[0]["case_stage"] == "PLAINTIFF EVIDENCE"
     assert reader[0]["case_type"] == "SPECIAL CIVIL SUIT"
-    assert reader[0]["court_number_and_judge"] == "1-PRINCIPAL SENIOR CIVIL JUDGE"
+    assert reader[0]["court_number_and_judge"] == "1-Sr Civil Judge"
+    assert reader[0]["court_number_and_judge_orig"] == "1-PRINCIPAL SENIOR CIVIL JUDGE"
     assert reader[0]["registration_number"] == "101/2024"
     assert reader[0]["next_hearing_date"] == "2026-12-15"
+    assert reader[0]["title"] != ""
 
     out = capsys.readouterr().out
     assert f"Saved 1 case(s) to {csv_file}" in out
+
+
+def test_save_cases_to_csv_with_title_and_short_names(tmp_path):
+    import csv
+
+    from DistrictSearch import CSV_FIELDNAMES, save_cases_to_csv
+
+    assert "title" in CSV_FIELDNAMES
+    assert "court_complex_orig" in CSV_FIELDNAMES
+    assert "case_number_orig" in CSV_FIELDNAMES
+    assert "case_stage_orig" in CSV_FIELDNAMES
+    assert "court_number_and_judge_orig" in CSV_FIELDNAMES
+
+    csv_file = tmp_path / "cases.csv"
+    sample_cases = [
+        {
+            "title": "MM-Bvi | CC/101 | Hearing | A vs B",
+            "state": "Maharashtra",
+            "district": "Mumbai",
+            "court_complex": "MM-Bvi",
+            "court_complex_orig": "Maharashtra - Mumbai CMM Courts - Borivali, MM Court",
+            "establishment": "1",
+            "cnr_number": "MHMM01001",
+            "case_number": "CC/101",
+            "case_number_orig": "CC/101/2024",
+            "parties": "A vs B",
+            "case_stage": "Hearing",
+            "case_stage_orig": "HEARING",
+            "case_type": "CC",
+            "court_number_and_judge": "1-Judge",
+            "court_number_and_judge_orig": "1-PRINCIPAL JUDGE",
+            "registration_number": "REG1",
+            "next_hearing_date": "2026-12-01",
+        }
+    ]
+    save_cases_to_csv(sample_cases, str(csv_file))
+
+    with open(csv_file, "r", encoding="utf-8") as f:
+        reader = list(csv.DictReader(f))
+    assert len(reader) == 1
+    assert reader[0]["title"] == "MM-Bvi | CC/101 | Hearing | A vs B"
+    assert reader[0]["court_complex"] == "MM-Bvi"
+    assert reader[0]["court_complex_orig"] == "Maharashtra - Mumbai CMM Courts - Borivali, MM Court"

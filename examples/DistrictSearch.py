@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from bharat_courts import DistrictCourtClient
 from bharat_courts.captcha.ocr import OCRCaptchaSolver
+from bharat_courts.districtcourts.config_db import CourtCaseConfigDB
 from bharat_courts.districtcourts.parser import parse_complex_value
 from bharat_courts.integrations.ms_lists import PersonalListsClient
 
@@ -13,16 +14,21 @@ LIST_URL = "https://lists.live.com/?listId=2448d6908f6a4d75af37cc138991094e%5Ff5
 FORCE_LOGIN = os.getenv("MS_LISTS_FORCE_LOGIN", "").lower() in ("1", "true", "yes")
 CSV_OUTPUT_PATH = os.getenv("CSV_OUTPUT_PATH", "found_cases.csv")
 CSV_FIELDNAMES = [
+    "title",
     "state",
     "district",
     "court_complex",
+    "court_complex_orig",
     "establishment",
     "cnr_number",
     "case_number",
+    "case_number_orig",
     "parties",
     "case_stage",
+    "case_stage_orig",
     "case_type",
     "court_number_and_judge",
+    "court_number_and_judge_orig",
     "registration_number",
     "next_hearing_date",
 ]
@@ -252,12 +258,28 @@ async def scan_resolved_courts(
     advocate_name: str,
     status_filter: str = "Pending",
     csv_path: str | None = CSV_OUTPUT_PATH,
+    config_db: CourtCaseConfigDB | None = None,
 ) -> tuple[int, int]:
     """Scan all resolved courts for advocate cases and sync to Microsoft Lists and CSV."""
+    if config_db is None:
+        config_db = CourtCaseConfigDB()
+
     total_cases = 0
     scanned_count = 0
     seen_cnrs: set[str] = set()
     found_cases: list[dict[str, str]] = []
+
+    if lists_client:
+        auto_create = config_db.get_setting("ms_lists_auto_create_columns", "true").lower() in (
+            "1",
+            "true",
+            "yes",
+        )
+        if auto_create and hasattr(lists_client, "ensure_columns"):
+            try:
+                await lists_client.ensure_columns()
+            except Exception as ex:
+                print(f"  Warning: failed to ensure MS Lists columns: {ex}")
 
     for court in resolved_courts:
         print(f"\n{'=' * 70}")
@@ -326,10 +348,18 @@ async def scan_resolved_courts(
                     judge = "Unknown"
                     reg_no = "Unknown"
                     if case_detail:
-                        stage = case_detail.case_stage or "Unknown"
-                        c_type = case_detail.case_type or "Unknown"
-                        judge = case_detail.court_number_and_judge or "Unknown"
-                        reg_no = case_detail.registration_number or "Unknown"
+                        raw_stage = getattr(case_detail, "case_stage", None)
+                        if isinstance(raw_stage, str) and raw_stage:
+                            stage = raw_stage
+                        raw_type = getattr(case_detail, "case_type", None)
+                        if isinstance(raw_type, str) and raw_type:
+                            c_type = raw_type
+                        raw_judge = getattr(case_detail, "court_number_and_judge", None)
+                        if isinstance(raw_judge, str) and raw_judge:
+                            judge = raw_judge
+                        raw_reg = getattr(case_detail, "registration_number", None)
+                        if isinstance(raw_reg, str) and raw_reg:
+                            reg_no = raw_reg
                         if court.short_name:
                             print(f"    Court: {court.short_name}")
                         print(f"    Case Stage: {stage}")
@@ -337,31 +367,65 @@ async def scan_resolved_courts(
                         print(f"    Court Number & Judge: {judge}")
                         print(f"    Registration Number: {reg_no}")
 
-                    found_cases.append(
-                        {
-                            "state": court.state_name or "",
-                            "district": court.dist_name or "",
-                            "court_complex": court.complex_name or "",
-                            "establishment": est_code or "",
-                            "cnr_number": c.cnr_number or "",
-                            "case_number": c.case_number or "",
-                            "parties": parties,
-                            "case_stage": stage,
-                            "case_type": c_type,
-                            "court_number_and_judge": judge,
-                            "registration_number": reg_no,
-                            "next_hearing_date": hearing_date,
-                        }
+                    court_complex_orig = court.complex_name or ""
+                    court_complex_short = court.short_name or config_db.resolve_short_name(
+                        "court_complex", court_complex_orig
                     )
+                    case_no_orig = c.case_number or ""
+                    case_no_short = config_db.resolve_short_name("case_number", case_no_orig)
+                    stage_orig = stage
+                    stage_short = (
+                        config_db.resolve_short_name("case_stage", stage)
+                        if stage != "Unknown"
+                        else "Unknown"
+                    )
+                    judge_orig = judge
+                    judge_short = (
+                        config_db.resolve_short_name("court_number_and_judge", judge)
+                        if judge != "Unknown"
+                        else "Unknown"
+                    )
+
+                    case_payload = {
+                        "state": court.state_name or "",
+                        "district": court.dist_name or "",
+                        "court_complex": court_complex_short,
+                        "court_complex_orig": court_complex_orig,
+                        "establishment": est_code or "",
+                        "cnr_number": c.cnr_number or "",
+                        "case_number": case_no_short,
+                        "case_number_orig": case_no_orig,
+                        "parties": parties,
+                        "case_stage": stage_short,
+                        "case_stage_orig": stage_orig,
+                        "case_type": c_type,
+                        "court_number_and_judge": judge_short,
+                        "court_number_and_judge_orig": judge_orig,
+                        "registration_number": reg_no,
+                        "next_hearing_date": hearing_date,
+                    }
+                    title = config_db.format_title(case_payload)
+                    case_payload["title"] = title
+                    found_cases.append(case_payload)
 
                     if lists_client:
                         try:
                             sync_res = await lists_client.upsert_hearing(
                                 cnr=c.cnr_number,
-                                case_no=c.case_number,
+                                case_no=case_no_short or c.case_number,
                                 parties=parties,
-                                next_hearing_date=hearing_date,
-                                court_name=court.short_name or court.complex_name,
+                                next_hearing_date=hearing_date
+                                if hearing_date != "Unknown"
+                                else None,
+                                court_name=court_complex_short or court_complex_orig,
+                                title=title,
+                                case_stage=stage_short,
+                                case_type=c_type,
+                                court_number_and_judge=judge_short,
+                                registration_number=reg_no,
+                                state=court.state_name or "",
+                                district=court.dist_name or "",
+                                establishment=est_code or "",
                             )
                             print(f"    -> MS Lists: {sync_res}")
                         except Exception as ex:
@@ -373,17 +437,31 @@ async def scan_resolved_courts(
         if court_had_success:
             scanned_count += 1
 
-    if csv_path:
-        save_cases_to_csv(found_cases, csv_path)
-        print(f"Saved {len(found_cases)} case(s) to {csv_path}")
+    enable_csv = config_db.get_setting("enable_csv_export", "false").lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    should_save = enable_csv or (csv_path is not None and csv_path != CSV_OUTPUT_PATH)
+    target_csv_path = (
+        csv_path
+        if csv_path is not None
+        else config_db.get_setting("csv_output_path", CSV_OUTPUT_PATH)
+    )
+
+    if should_save and target_csv_path:
+        save_cases_to_csv(found_cases, target_csv_path)
+        print(f"Saved {len(found_cases)} case(s) to {target_csv_path}")
 
     return total_cases, scanned_count
 
 
 async def main():
     solver = OCRCaptchaSolver()
+    config_db = CourtCaseConfigDB()
+    list_url = os.getenv("MS_LISTS_URL") or config_db.get_setting("ms_lists_url") or LIST_URL
 
-    async with PersonalListsClient(list_url=LIST_URL, force_login=FORCE_LOGIN) as lists_client:
+    async with PersonalListsClient(list_url=list_url, force_login=FORCE_LOGIN) as lists_client:
         async with DistrictCourtClient(captcha_solver=solver) as client:
             print(f"Phase 1: Resolving {len(COURT_TARGETS)} court hierarchy targets...")
             resolved, unresolved = await resolve_court_targets(client, COURT_TARGETS)
@@ -419,6 +497,7 @@ async def main():
                 resolved_courts=resolved,
                 advocate_name=ADVOCATE_NAME,
                 status_filter=STATUS_FILTER,
+                config_db=config_db,
             )
 
             print(f"\n{'=' * 70}")

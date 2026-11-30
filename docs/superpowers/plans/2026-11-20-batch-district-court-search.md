@@ -107,6 +107,7 @@ In `examples/DistrictSearch.py`, add the dataclasses and matching helper functio
 from dataclasses import dataclass
 import re
 
+
 @dataclass
 class ResolvedCourt:
     raw_target: str
@@ -522,10 +523,12 @@ async def scan_resolved_courts(
     scanned_count = 0
 
     for court in resolved_courts:
-        print(f"\n{'='*70}")
+        print(f"\n{'=' * 70}")
         print(f"Scanning: {court.complex_name} ({court.dist_name}, {court.state_name})")
-        print(f"Codes: state={court.state_code}, dist={court.dist_code}, complex={court.complex_code}, est={court.est_code or 'none'}")
-        print(f"{'='*70}")
+        print(
+            f"Codes: state={court.state_code}, dist={court.dist_code}, complex={court.complex_code}, est={court.est_code or 'none'}"
+        )
+        print(f"{'=' * 70}")
 
         try:
             adv_cases = await client.case_status_by_advocate_name(
@@ -606,7 +609,9 @@ async def main():
                 print("\nNo courts could be resolved. Exiting.")
                 return
 
-            print(f"\nPhase 2: Scanning {len(resolved)} court complexes for advocate '{ADVOCATE_NAME}'...")
+            print(
+                f"\nPhase 2: Scanning {len(resolved)} court complexes for advocate '{ADVOCATE_NAME}'..."
+            )
             total_cases, scanned_count = await scan_resolved_courts(
                 client=client,
                 lists_client=lists_client,
@@ -615,14 +620,14 @@ async def main():
                 status_filter=STATUS_FILTER,
             )
 
-            print(f"\n{'='*70}")
+            print(f"\n{'=' * 70}")
             print(f"FINAL SUMMARY")
-            print(f"{'='*70}")
+            print(f"{'=' * 70}")
             print(f"Targets configured:  {len(COURT_TARGETS)}")
             print(f"Matched and scanned: {scanned_count}")
             print(f"Unmatched targets:   {len(unresolved)}")
             print(f"Total cases found:   {total_cases}")
-            print(f"{'='*70}")
+            print(f"{'=' * 70}")
 ```
 
 - [x] **Step 4: Run test to verify it passes**
