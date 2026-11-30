@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import base64
 import tkinter as tk
+from collections.abc import Callable
 from tkinter import messagebox, ttk
 from typing import Any
 
+from bharat_courts.captcha.base import CaptchaSolver
 from bharat_courts.districtcourts.config_db import CourtCaseConfigDB, FieldRule
+from bharat_courts.districtcourts.parser import CaptchaError
 
 FIELDS = [
     ("court_complex", "Court Complex"),
@@ -14,6 +18,109 @@ FIELDS = [
     ("case_stage", "Case Stage"),
     ("court_number_and_judge", "Court Number & Judge"),
 ]
+
+
+class FallbackGuiCaptchaSolver(CaptchaSolver):
+    """Solver wrapping OCR with GUI manual fallback after 5 failed attempts."""
+
+    def __init__(
+        self,
+        primary_solver: CaptchaSolver,
+        gui_prompt_callback: Callable[[bytes], str] | None = None,
+        enabled: bool = True,
+        court_name: str = "",
+    ):
+        self.primary_solver = primary_solver
+        self.gui_prompt_callback = gui_prompt_callback
+        self.enabled = enabled
+        self.court_name = court_name
+        self.failed_attempts = 0
+
+    def reset_for_court(self, court_name: str = "") -> None:
+        self.court_name = court_name
+        self.failed_attempts = 0
+
+    def record_failure(self) -> None:
+        self.failed_attempts += 1
+
+    async def solve(self, image_bytes: bytes) -> str:
+        if self.enabled and self.failed_attempts >= 5:
+            if self.gui_prompt_callback:
+                res = self.gui_prompt_callback(image_bytes)
+                if hasattr(res, "__await__"):
+                    res = await res
+                if not res:
+                    raise CaptchaError("User skipped manual CAPTCHA")
+                return str(res).strip()
+            raise CaptchaError("Automated CAPTCHA failed and no manual prompt available")
+
+        return await self.primary_solver.solve(image_bytes)
+
+
+class ManualCaptchaDialog(tk.Toplevel):
+    """Modal dialog displaying CAPTCHA image with text input."""
+
+    def __init__(self, parent, image_bytes: bytes, court_name: str = ""):
+        super().__init__(parent)
+        self.title("CAPTCHA Required")
+        self.geometry("400x260")
+        self.resizable(False, False)
+        self.transient(parent)
+        self.grab_set()
+
+        self.result: str | None = None
+
+        frame = ttk.Frame(self, padding="15")
+        frame.pack(fill="both", expand=True)
+
+        info_text = (
+            f"Automatic recognition failed for:\n{court_name or 'Current Court'}\n"
+            "Please enter the code shown below:"
+        )
+        ttk.Label(frame, text=info_text, justify="center", font=("TkDefaultFont", 9, "bold")).pack(
+            pady=(0, 10)
+        )
+
+        self.photo_image: tk.PhotoImage | None = None
+        try:
+            b64_img = base64.b64encode(image_bytes).decode("ascii")
+            self.photo_image = tk.PhotoImage(data=b64_img)
+            img_label = ttk.Label(frame, image=self.photo_image)
+            img_label.pack(pady=5)
+        except Exception as ex:
+            ttk.Label(frame, text=f"[CAPTCHA image error: {ex}]").pack(pady=5)
+
+        self.captcha_var = tk.StringVar()
+        self.entry = ttk.Entry(
+            frame,
+            textvariable=self.captcha_var,
+            width=20,
+            font=("TkDefaultFont", 12),
+            justify="center",
+        )
+        self.entry.pack(pady=8)
+        self.entry.focus_set()
+        self.entry.bind("<Return>", lambda e: self._on_submit())
+
+        btn_box = ttk.Frame(frame)
+        btn_box.pack(pady=10)
+        ttk.Button(btn_box, text="Submit", command=self._on_submit).pack(side="left", padx=5)
+        ttk.Button(btn_box, text="Skip Court", command=self._on_skip).pack(side="left", padx=5)
+
+    def _on_submit(self) -> None:
+        val = self.captcha_var.get().strip()
+        if not val:
+            messagebox.showwarning(
+                "Validation", "Please enter the CAPTCHA text or click Skip.", parent=self
+            )
+            return
+        self.result = val
+        self.destroy()
+
+    def _on_skip(self) -> None:
+        self.result = None
+        self.destroy()
+
 
 
 class RuleDialog(tk.Toplevel):
