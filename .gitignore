@@ -32,9 +32,12 @@ Thumbs.db
 # Playwright
 .playwright/
 .playwright-cli/
+.ms_lists_session/
 
 # Temporary
 *.png
+*.db
+*.sqlite3
 
 # AI agent config
 CLAUDE.md
@@ -49,3 +52,5 @@ site/
 
 # Keep committed documentation image assets (overrides the *.png rule above)
 !docs/assets/*.png
+/examples/found_cases.csv
+.superpowers/
