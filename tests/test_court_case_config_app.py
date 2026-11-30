@@ -37,6 +37,28 @@ def test_app_model_logic_without_gui(tmp_path: Path):
     assert res == "1-Sr Civil Judge"
 
 
+def test_target_courts_tab_loaded(tmp_path: Path):
+    import tkinter as tk
+
+    db_path = tmp_path / "test_gui_targets.db"
+    db = CourtCaseConfigDB(db_path=db_path)
+
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except (tk.TclError, RuntimeError) as ex:
+        pytest.skip(f"Headless display not available: {ex}")
+
+    try:
+        app = CourtCaseConfigApp(root, db=db)
+        assert hasattr(app, "targets_tree")
+        # Default 13 targets loaded into targets_tree
+        assert len(app.targets_tree.get_children()) == 13
+    finally:
+        root.destroy()
+
+
+
 def test_app_init_headless(tmp_path: Path):
     # Mock Tk root to verify app setup without displaying a window
     db_path = tmp_path / "test_gui_config.db"
