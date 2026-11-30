@@ -113,3 +113,62 @@ def test_format_title_with_tokens_and_fallback(temp_db: CourtCaseConfigDB):
     missing_tpl = "{court_complex} | {non_existent_token} | {parties}"
     safe_title = temp_db.format_title(case_data, template=missing_tpl)
     assert safe_title == "MM-Bvi |  | State vs John Doe"
+
+
+def test_court_targets_schema_and_default_seeding(tmp_path: Path):
+    db_path = tmp_path / "test_targets.db"
+    db = CourtCaseConfigDB(db_path=db_path)
+
+    # 13 default courts from DistrictSearch.py should be seeded
+    targets = db.get_targets()
+    assert len(targets) == 13
+    assert any(t.short_name == "MM-Bvi" for t in targets)
+    assert any(t.short_name == "DC-Gkp" for t in targets)
+
+    # All active by default
+    active_targets = db.get_targets(active_only=True)
+    assert len(active_targets) == 13
+
+
+def test_court_targets_crud_and_toggle(tmp_path: Path):
+    db_path = tmp_path / "test_targets_crud.db"
+    db = CourtCaseConfigDB(db_path=db_path)
+
+    new_id = db.add_target(
+        state_name="Delhi",
+        state_code="26",
+        dist_name="South Delhi",
+        dist_code="1",
+        complex_name="Saket District Court",
+        complex_code="101",
+        short_name="Saket-DC",
+        is_active=True,
+    )
+    assert new_id > 0
+
+    target = [t for t in db.get_targets() if t.id == new_id][0]
+    assert target.short_name == "Saket-DC"
+
+    # Toggle active
+    new_status = db.toggle_target_active(new_id)
+    assert new_status is False
+    assert not any(t.id == new_id for t in db.get_targets(active_only=True))
+
+    # Update
+    db.update_target(new_id, short_name="Saket-South")
+    target_updated = [t for t in db.get_targets() if t.id == new_id][0]
+    assert target_updated.short_name == "Saket-South"
+
+    # Delete
+    db.delete_target(new_id)
+    assert not any(t.id == new_id for t in db.get_targets())
+
+
+def test_manual_captcha_fallback_setting(tmp_path: Path):
+    db_path = tmp_path / "test_captcha_setting.db"
+    db = CourtCaseConfigDB(db_path=db_path)
+
+    # Default is enabled
+    assert db.get_setting("enable_manual_captcha_fallback") == "true"
+    db.set_setting("enable_manual_captcha_fallback", "false")
+    assert db.get_setting("enable_manual_captcha_fallback") == "false"
