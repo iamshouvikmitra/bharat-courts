@@ -53,3 +53,4 @@ site/
 # Keep committed documentation image assets (overrides the *.png rule above)
 !docs/assets/*.png
 /examples/found_cases.csv
+.superpowers/
