@@ -155,6 +155,7 @@ from CourtCaseConfigApp import FallbackGuiCaptchaSolver
 from bharat_courts.captcha.base import CaptchaSolver
 from bharat_courts.districtcourts.parser import CaptchaError
 
+
 @pytest.mark.asyncio
 async def test_fallback_captcha_solver_uses_ocr_first_5_attempts():
     mock_ocr = MagicMock(spec=CaptchaSolver)
@@ -173,11 +174,14 @@ async def test_fallback_captcha_solver_uses_ocr_first_5_attempts():
     assert mock_ocr.solve.call_count == 1
     mock_gui.assert_not_called()
 
+
 @pytest.mark.asyncio
 async def test_fallback_captcha_solver_prompts_gui_after_5_failures():
     mock_ocr = MagicMock(spec=CaptchaSolver)
     # Simulate 5 OCR failures or empty guesses
-    mock_ocr.solve = AsyncMock(side_effect=[CaptchaError("bad"), "", CaptchaError("bad"), "", CaptchaError("bad")])
+    mock_ocr.solve = AsyncMock(
+        side_effect=[CaptchaError("bad"), "", CaptchaError("bad"), "", CaptchaError("bad")]
+    )
     mock_gui = MagicMock(return_value="user789")
 
     solver = FallbackGuiCaptchaSolver(
@@ -201,6 +205,7 @@ async def test_fallback_captcha_solver_prompts_gui_after_5_failures():
     res = await solver.solve(b"image_bytes_6")
     assert res == "user789"
     mock_gui.assert_called_once_with(b"image_bytes_6")
+
 
 @pytest.mark.asyncio
 async def test_fallback_captcha_solver_disabled_does_not_prompt_gui():
@@ -270,6 +275,7 @@ In `tests/test_court_case_config_app.py`, add:
 ```python
 def test_target_courts_tab_loaded(tmp_path: Path):
     import tkinter as tk
+
     db_path = tmp_path / "test_gui_targets.db"
     db = CourtCaseConfigDB(db_path=db_path)
 
@@ -334,6 +340,7 @@ In `tests/test_court_case_config_app.py`, add:
 ```python
 def test_case_selection_toggle_logic(tmp_path: Path):
     import tkinter as tk
+
     db_path = tmp_path / "test_gui_search.db"
     db = CourtCaseConfigDB(db_path=db_path)
 

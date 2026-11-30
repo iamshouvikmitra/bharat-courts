@@ -58,7 +58,6 @@ def test_target_courts_tab_loaded(tmp_path: Path):
         root.destroy()
 
 
-
 def test_app_init_headless(tmp_path: Path):
     # Mock Tk root to verify app setup without displaying a window
     db_path = tmp_path / "test_gui_config.db"
@@ -265,6 +264,3 @@ async def test_async_sync_ms_lists_and_csv_export(tmp_path: Path):
         assert "MHMM010012342024" in csv_file.read_text(encoding="utf-8")
     finally:
         root.destroy()
-
-
-

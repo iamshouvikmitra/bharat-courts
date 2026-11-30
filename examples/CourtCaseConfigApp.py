@@ -159,7 +159,6 @@ class ManualCaptchaDialog(tk.Toplevel):
         self.destroy()
 
 
-
 class AddCourtDialog(tk.Toplevel):
     """Modal dialog to add a court using live cascading dropdowns."""
 
@@ -310,7 +309,6 @@ class AddCourtDialog(tk.Toplevel):
             self.after(0, lambda: self._update_complexes(sorted_names))
         except Exception as ex:
             self.after(0, lambda e=ex: self.status_lbl.config(text=f"Error loading complexes: {e}"))
-
 
     def _update_complexes(self, names: list[str]) -> None:
         self.comp_combo["values"] = names
@@ -478,9 +476,7 @@ class CourtCaseConfigApp:
         ttk.Entry(r1, textvariable=self.adv_name_var, width=28).pack(side="left", padx=(0, 15))
 
         ttk.Label(r1, text="Case Status:").pack(side="left", padx=(0, 5))
-        self.status_var = tk.StringVar(
-            value=self.db.get_setting("search_status_filter", "Pending")
-        )
+        self.status_var = tk.StringVar(value=self.db.get_setting("search_status_filter", "Pending"))
         status_combo = ttk.Combobox(
             r1,
             textvariable=self.status_var,
@@ -496,19 +492,13 @@ class CourtCaseConfigApp:
 
         ttk.Label(r2, text="Court Scope:").pack(side="left", padx=(0, 5))
         self.scope_var = tk.StringVar()
-        self.scope_combo = ttk.Combobox(
-            r2, textvariable=self.scope_var, state="readonly", width=45
-        )
+        self.scope_combo = ttk.Combobox(r2, textvariable=self.scope_var, state="readonly", width=45)
         self.scope_combo.pack(side="left", padx=(0, 15))
 
-        self.search_btn = ttk.Button(
-            r2, text="🔍 Search Cases", command=self._start_search
-        )
+        self.search_btn = ttk.Button(r2, text="🔍 Search Cases", command=self._start_search)
         self.search_btn.pack(side="left", padx=4)
 
-        self.stop_btn = ttk.Button(
-            r2, text="⏹ Stop", command=self._stop_search, state="disabled"
-        )
+        self.stop_btn = ttk.Button(r2, text="⏹ Stop", command=self._stop_search, state="disabled")
         self.stop_btn.pack(side="left", padx=4)
 
         self._refresh_scope_combo()
@@ -584,9 +574,7 @@ class CourtCaseConfigApp:
         self.search_progress = ttk.Progressbar(status_box, mode="determinate")
         self.search_progress.pack(fill="x", pady=(2, 4))
 
-        self.search_status_lbl = ttk.Label(
-            status_box, text="Ready.", font=("TkDefaultFont", 9)
-        )
+        self.search_status_lbl = ttk.Label(status_box, text="Ready.", font=("TkDefaultFont", 9))
         self.search_status_lbl.pack(anchor="w")
 
     def _refresh_scope_combo(self) -> None:
@@ -784,8 +772,8 @@ class CourtCaseConfigApp:
                 )
 
                 fallback_solver.reset_for_court(court.complex_name)
-                fallback_solver.gui_prompt_callback = (
-                    lambda b, c=court.complex_name: _gui_prompt(b, c)
+                fallback_solver.gui_prompt_callback = lambda b, c=court.complex_name: _gui_prompt(
+                    b, c
                 )
 
                 est_codes = (
@@ -839,9 +827,8 @@ class CourtCaseConfigApp:
 
                             parties = f"{c.petitioner} vs {c.respondent}"
                             court_complex_orig = court.complex_name or ""
-                            court_complex_short = (
-                                court.short_name
-                                or self.db.resolve_short_name("court_complex", court_complex_orig)
+                            court_complex_short = court.short_name or self.db.resolve_short_name(
+                                "court_complex", court_complex_orig
                             )
                             case_no_orig = c.case_number or ""
                             case_no_short = self.db.resolve_short_name("case_number", case_no_orig)
@@ -952,10 +939,8 @@ class CourtCaseConfigApp:
                 for i, c in enumerate(cases):
                     self.root.after(
                         0,
-                        lambda idx=i, cn=c.get("case_number", ""): (
-                            self.search_status_lbl.config(
-                                text=f"Saving {idx + 1} of {len(cases)} to MS Lists: {cn}..."
-                            )
+                        lambda idx=i, cn=c.get("case_number", ""): self.search_status_lbl.config(
+                            text=f"Saving {idx + 1} of {len(cases)} to MS Lists: {cn}..."
                         ),
                     )
                     try:
@@ -1039,7 +1024,6 @@ class CourtCaseConfigApp:
             messagebox.showerror(
                 "Export Failed", f"Could not export cases to CSV:\n{ex}", parent=self.root
             )
-
 
     def _build_target_courts_tab(self) -> None:
         tab = ttk.Frame(self.notebook, padding="10")
@@ -1179,7 +1163,6 @@ class CourtCaseConfigApp:
             self.db.reset_targets_to_defaults()
             self._load_target_courts()
 
-
     def _build_settings_tab(self):
         tab = ttk.Frame(self.notebook, padding="15")
         self.notebook.add(tab, text="General Settings")
@@ -1228,9 +1211,9 @@ class CourtCaseConfigApp:
         ttk.Separator(tab, orient="horizontal").pack(fill="x", pady=15)
 
         # CAPTCHA Fallback
-        ttk.Label(
-            tab, text="CAPTCHA Settings", font=("TkDefaultFont", 11, "bold")
-        ).pack(anchor="w", pady=(0, 5))
+        ttk.Label(tab, text="CAPTCHA Settings", font=("TkDefaultFont", 11, "bold")).pack(
+            anchor="w", pady=(0, 5)
+        )
         self.captcha_fallback_var = tk.BooleanVar(
             value=self.db.get_setting("enable_manual_captcha_fallback", "true").lower()
             in ("1", "true", "yes")
