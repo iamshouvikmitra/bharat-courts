@@ -153,3 +153,118 @@ async def test_fallback_captcha_solver_disabled_does_not_prompt_gui():
         await solver.solve(b"image_bytes_fail")
     mock_gui.assert_not_called()
 
+
+def test_case_selection_toggle_logic(tmp_path: Path):
+    import tkinter as tk
+
+    db_path = tmp_path / "test_gui_search.db"
+    db = CourtCaseConfigDB(db_path=db_path)
+
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except (tk.TclError, RuntimeError) as ex:
+        pytest.skip(f"Headless display not available: {ex}")
+
+    try:
+        app = CourtCaseConfigApp(root, db=db)
+        assert hasattr(app, "cases_tree")
+
+        # Mock adding a case to the tree
+        case_data = {
+            "state": "Maharashtra",
+            "district": "Mumbai CMM Courts",
+            "court_complex": "MM-Bvi",
+            "court_complex_orig": "Borivali, MM Court",
+            "establishment": "",
+            "cnr_number": "MHMM010012342024",
+            "case_number": "1234/24",
+            "case_number_orig": "CC/1234/2024",
+            "parties": "Kaushik vs State",
+            "case_stage": "Appearance",
+            "case_stage_orig": "APPEARANCE",
+            "case_type": "CC",
+            "court_number_and_judge": "1-Sr Civil Judge",
+            "court_number_and_judge_orig": "1-PRINCIPAL SENIOR CIVIL JUDGE",
+            "registration_number": "1234",
+            "next_hearing_date": "2026-12-15",
+            "title": "MM-Bvi | 1234/24 | Appearance | Kaushik vs State",
+        }
+        app._add_case_to_tree(case_data)
+        assert len(app.found_cases) == 1
+        assert app.found_cases[0]["selected"] is True
+
+        # Test Deselect All
+        app._deselect_all_cases()
+        assert app.found_cases[0]["selected"] is False
+
+        # Test Select All
+        app._select_all_cases()
+        assert app.found_cases[0]["selected"] is True
+
+        # Test toggle single row
+        app._toggle_case_selection(0)
+        assert app.found_cases[0]["selected"] is False
+
+    finally:
+        root.destroy()
+
+
+@pytest.mark.asyncio
+async def test_async_sync_ms_lists_and_csv_export(tmp_path: Path):
+    from unittest.mock import patch
+
+    db_path = tmp_path / "test_gui_sync.db"
+    csv_file = tmp_path / "exported.csv"
+    db = CourtCaseConfigDB(db_path=db_path)
+    db.set_setting("enable_csv_export", "true")
+    db.set_setting("csv_output_path", str(csv_file))
+
+    try:
+        import tkinter as tk
+
+        root = tk.Tk()
+        root.withdraw()
+    except (tk.TclError, RuntimeError) as ex:
+        pytest.skip(f"Headless display not available: {ex}")
+
+    try:
+        app = CourtCaseConfigApp(root, db=db)
+        case_item = {
+            "state": "Maharashtra",
+            "district": "Mumbai CMM Courts",
+            "court_complex": "MM-Bvi",
+            "court_complex_orig": "Borivali, MM Court",
+            "establishment": "",
+            "cnr_number": "MHMM010012342024",
+            "case_number": "1234/24",
+            "case_number_orig": "CC/1234/2024",
+            "parties": "Kaushik vs State",
+            "case_stage": "Appearance",
+            "case_stage_orig": "APPEARANCE",
+            "case_type": "CC",
+            "court_number_and_judge": "1-Sr Civil Judge",
+            "court_number_and_judge_orig": "1-PRINCIPAL SENIOR CIVIL JUDGE",
+            "registration_number": "1234",
+            "next_hearing_date": "2026-12-15",
+            "title": "MM-Bvi | 1234/24 | Appearance | Kaushik vs State",
+            "selected": True,
+        }
+
+        mock_lists = MagicMock()
+        mock_lists.ensure_columns = AsyncMock(return_value=["title"])
+        mock_lists.upsert_hearing = AsyncMock(return_value="created")
+        mock_lists.__aenter__ = AsyncMock(return_value=mock_lists)
+        mock_lists.__aexit__ = AsyncMock(return_value=None)
+
+        with patch("CourtCaseConfigApp.PersonalListsClient", return_value=mock_lists):
+            await app._async_sync_ms_lists([case_item], "https://lists.live.com/test")
+
+        mock_lists.upsert_hearing.assert_called_once()
+        assert csv_file.exists()
+        assert "MHMM010012342024" in csv_file.read_text(encoding="utf-8")
+    finally:
+        root.destroy()
+
+
+
